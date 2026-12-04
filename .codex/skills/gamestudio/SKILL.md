@@ -74,6 +74,7 @@ Normal implementation handoff:
 - Generated sprites, FX, props, maps, stages, tilemaps, or backgrounds: load `references/asset-routing.md` and use the relevant installed asset skill when available.
 - Repeated unresolved defects, context compaction, overnight work, or cross-chat continuation: load `references/handoff-debug.md`.
 - Minimal implementation discipline: load `references/minimal-workflow.md`.
+- Starting a new game from a short idea, iterating on user feedback, restyling, or advising the user what to ask for next: load `references/pillowfort-lessons.md` (one-or-two-changes-per-round, restyle without touching mechanics, point at the problem on screen, playtest after big changes).
 - Reusable briefs and reports: load `references/templates.md`.
 - Attribution, external research, licenses, or public publishing: load `references/source-boundary.md`.
 
