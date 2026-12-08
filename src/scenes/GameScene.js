@@ -16,6 +16,7 @@ import {
   playBust,
   playAlarm,
   playHorn,
+  playTick,
   startTune,
   stopTune,
   updateTune,
@@ -146,6 +147,10 @@ const SPIKE_SIREN_MS = 1600; // the siren sounds this often while a tyre is out
 const SPIKE_SPAN = ROAD - 60; // how much of the road the strip covers
 const SPIKE_OFFSET = 24; // it blocks one side, leaving a gap along the other kerb
 const SPIKE_THICK = 26; // how deep the strip lies along the road
+// A spare wheel on one street, for a burst tyre. Picked up by driving over it,
+// it is gone for the rest of the run and back on the next one.
+const SPARE_RADIUS = 14; // the size of the tyre drawn on the road
+const SPARE_PICK = 26; // how close the car has to pass over it to take it
 const RAIN_MS = 40000; // how long a shower lasts once it starts
 const RAIN_FIRST = [30000, 50000]; // when the first shower of a run arrives
 const RAIN_GAP = [55000, 85000]; // how long the streets stay dry in between
@@ -220,6 +225,7 @@ const HORN_RADIUS = 24; // the touch button for the horn
 const DOOR_RADIUS = 24; // the touch button for getting out of the car or back in
 const WALK_SPEED = 90; // the driver on foot walks at this pace
 const GET_IN_RANGE = 60; // how close on foot to the car it can be got back into
+const ON_FOOT_CAR_RANGE = 70; // how close on foot a car can be got into, from any side
 const OFFICER_FROM = 140; // a police car this close to a figure on foot stops and sends one out
 const OFFICER_SPEED = 150; // out on foot, slower than the car and quicker than walking
 const OFFICER_CATCH = 18; // how close an officer gets before the run is over
@@ -245,6 +251,18 @@ const SKID_MAX = 240; // how many marks are kept before the oldest goes
 const SKID_SPEED = 110; // how fast the car must be going to leave any
 const SKID_TURN = 2.4; // how fast it must be swinging round, in rad per second
 const SKID_BRAKE = 1400; // or how hard it must be stopping, in px per second
+// The drift bonus: a slide at speed, with the nose well off where the car is
+// going, fills a meter that pays out in short steps while the slide is held.
+const DRIFT_SPEED = 150; // the car must be moving at least this fast to drift
+const DRIFT_ANGLE = 0.35; // and its nose must be this far off its line, in radians
+const DRIFT_RATE = 60; // how fast the meter fills, in points a second
+const DRIFT_PAY_STEP = 40; // the meter pays out in cash each time it reaches this
+// The near miss: a civilian car that goes by close enough to be felt, but never
+// touches the car, pays a little and keeps the cash combo alive. Each car pays
+// once per pass, and it has to pull well clear before it can pay again.
+const NEAR_MISS_REACH = 46; // how close the two centres have to come, in pixels
+const NEAR_MISS_CLEAR = 80; // how far apart they have to be again before it can pay again
+const NEAR_MISS_PAY = 60; // what a near miss pays into the takings
 // The railway: a freight line over the west edge of the city, through the top
 // row of blocks, with two level crossings and a shed it runs into at the end.
 const RAIL_ROW = 0; // the block row the line runs through
@@ -401,6 +419,9 @@ export class GameScene extends Phaser.Scene {
     this.skids = []; // the marks left on dry road, with the time each was made
     this.prevSpeed = 0;
     this.prevAngle = null;
+    this.drift = 0; // the drift meter, filled while the car is sliding
+    this.driftPaid = 0; // how much of the meter has already been paid out
+    this.driftOn = false; // a slide is being held right now
     this.lastWheels = null; // where the rear wheels were last frame
     this.lastPuffAt = 0;
     this.damage = 1; // 0..1, how much of the car is still in one piece
@@ -483,6 +504,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnFare();
     this.spawnDelivery();
     this.createCourier();
+    this.createSpare();
 
     this.policeGroup = this.physics.add.group();
     this.physics.add.collider(this.policeGroup, this.walls);
@@ -1250,9 +1272,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateSkids(dt);
+    this.updateDrift(dt);
+    this.updateNearMiss();
     this.updateSpikes();
     this.checkSpikes();
     this.updateTyre();
+    this.updateSpare();
     this.updateAlarm();
 
     this.policeGroup.getChildren().forEach((car) => {
@@ -1268,7 +1293,7 @@ export class GameScene extends Phaser.Scene {
     this.driveRival();
 
     // The swap button lights up when there is a car within reach to take.
-    const canJack = !this.onFoot && Boolean(this.jackTarget());
+    const canJack = this.onFoot ? Boolean(this.onFootCarTarget()) : Boolean(this.jackTarget());
     if (canJack !== this.canJackNow) {
       this.canJackNow = canJack;
       this.drawControls();
@@ -1597,6 +1622,7 @@ export class GameScene extends Phaser.Scene {
     if (Math.hypot(v.x, v.y) < 30) return;
 
     ped.hit = true;
+    this.endDrift(); // a hit ends the slide
     ped.respawnAt = this.elapsed + PED_RESPAWN_MS;
     this.cash = Math.max(0, this.cash - PED_COST);
     this.combo = 1; // running someone down breaks the streak
@@ -2022,6 +2048,7 @@ export class GameScene extends Phaser.Scene {
   smashRival(player, rival) {
     if (rival.away) return;
     if (this.onFoot) return; // a figure on foot does not ram anything
+    this.endDrift(); // hitting the rival ends the slide
     // A car standing still does not smash into anything: the player has to be
     // the one doing the hitting.
     const v = player.body.velocity;
@@ -2390,6 +2417,7 @@ export class GameScene extends Phaser.Scene {
     if (!block || block.charged) return;
 
     block.charged = true;
+    this.endDrift(); // the barrier ends the slide
     this.cash = Math.max(0, this.cash - ROADBLOCK_COST);
     this.stopUntil = this.elapsed + TRAFFIC_STOP_MS;
     player.setVelocity(0, 0);
@@ -2397,6 +2425,65 @@ export class GameScene extends Phaser.Scene {
     this.shakeCamera(200, 0.006);
     this.damageCar(DAMAGE_ROADBLOCK);
     this.runStats.rammed += 1;
+  }
+
+  // ---- Spare wheel -------------------------------------------------------
+
+  // One spare wheel lies on a street, drawn on the road until it is taken. It is
+  // put down afresh on each run.
+  createSpare() {
+    this.spare = null;
+    this.spareGfx = this.add.graphics().setDepth(5);
+    this.placeSpare();
+  }
+
+  // On a street of the city, away from the car, so it is found on the road
+  // rather than lying under the car at the start.
+  placeSpare() {
+    const p = this.randomRoadPoint(this.player, 420);
+    this.spare = { x: p.x, y: p.y, taken: false };
+    this.drawSpare();
+  }
+
+  // A grey tyre on the road: a dark ring with a grey hub. Nothing is drawn once
+  // it has been taken.
+  drawSpare() {
+    const g = this.spareGfx;
+    if (!g) return;
+    g.clear();
+    const s = this.spare;
+    if (!s || s.taken) return;
+    g.fillStyle(0x4a5060, 1);
+    g.fillCircle(s.x, s.y, SPARE_RADIUS);
+    g.fillStyle(0x0d0f16, 1);
+    g.fillCircle(s.x, s.y, SPARE_RADIUS * 0.55);
+    g.fillStyle(0x8a92a4, 1);
+    g.fillCircle(s.x, s.y, SPARE_RADIUS * 0.25);
+    g.lineStyle(2, 0x9aa0ad, 0.8);
+    g.strokeCircle(s.x, s.y, SPARE_RADIUS);
+  }
+
+  // Driving over the spare while a tyre is out puts the wheel on at once. With
+  // no burst tyre there is nothing to fit, so the car simply goes over it and the
+  // wheel stays where it lies.
+  updateSpare() {
+    const s = this.spare;
+    if (!s || s.taken || this.hidden || this.onFoot) return;
+    if (!this.tyreOut()) return;
+    const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, s.x, s.y);
+    if (d > SPARE_PICK) return;
+
+    s.taken = true;
+    this.fitSpare();
+  }
+
+  // The wheel goes on: the pull to one side and the blocked nitro both end at
+  // once, and the tyre is gone from the road for the rest of the run.
+  fitSpare() {
+    this.tyreUntil = 0;
+    this.releaseBoost();
+    this.drawSpare();
+    haptic('garageOut');
   }
 
   // ---- Spike strips ------------------------------------------------------
@@ -2499,6 +2586,7 @@ export class GameScene extends Phaser.Scene {
   // not light, and the sirens come up louder than usual for the whole burst.
   burstTyre() {
     if (this.tyreOut()) return;
+    this.endDrift(); // a burst tyre ends any slide
     this.tyreUntil = this.elapsed + SPIKE_BURST_MS;
     this.tyreSide = Math.random() < 0.5 ? -1 : 1;
     this.releaseBoost(); // a flat puts the burst out and it cannot be lit again
@@ -2522,11 +2610,104 @@ export class GameScene extends Phaser.Scene {
   // ---- On foot -----------------------------------------------------------
 
   // F, or the door button: out of the car onto the road beside it, or back in
-  // from beside it. The car is never driven without somebody in the seat.
+  // from beside it. On foot, the same key takes any car standing close by.
   toggleOnFoot() {
     if (this.state !== STATE.PLAYING || this.hidden) return;
-    if (this.onFoot) this.getBackIn();
+    if (this.onFoot) this.getInCar();
     else this.stepOut();
+  }
+
+  // Gets the figure into a car: the one it stepped out of, or any car standing
+  // within reach of it on foot.
+  getInCar() {
+    if (this.parked && this.nearParked()) {
+      this.getBackIn();
+      return;
+    }
+    const target = this.onFootCarTarget();
+    if (target) this.takeCarOnFoot(target);
+  }
+
+  nearParked() {
+    const car = this.parked;
+    const p = this.player;
+    return Phaser.Math.Distance.Between(p.x, p.y, car.x, car.y) <= GET_IN_RANGE;
+  }
+
+  // The nearest car within a few steps of the figure that can be got into: a
+  // civilian car stopped at a kerb or waiting at a light, or a police car left
+  // standing with nobody at the wheel. A police car still on the chase is not.
+  onFootCarTarget() {
+    const p = this.player;
+    let best = null;
+    let nearest = ON_FOOT_CAR_RANGE;
+    const consider = (car, free) => {
+      if (!free) return;
+      const d = Phaser.Math.Distance.Between(car.x, car.y, p.x, p.y);
+      if (d < nearest) {
+        nearest = d;
+        best = car;
+      }
+    };
+    this.traffic.getChildren().forEach((car) => {
+      consider(car, car.body && car.body.speed < 20);
+    });
+    // A police car is only empty once its officer has been sent out of it: it is
+    // then standing still in the street, with nobody at the wheel.
+    this.policeGroup.getChildren().forEach((car) => {
+      consider(car, car.sentOut === true && car.body && car.body.speed < 20);
+    });
+    return best;
+  }
+
+  // Into a car the figure walked up to: the car takes the figure's place at the
+  // wheel, with the paint, handling and damage it comes with. The clock, the job
+  // and the heat carry on as they were.
+  takeCarOnFoot(victim) {
+    const isBike = Boolean(victim.isBike);
+    const tint = victim.tintTopLeft || 0xffffff;
+    const handling = victim.speed / TRAFFIC_SPEED;
+    const vx = victim.x;
+    const vy = victim.y;
+    const vr = victim.rotation;
+
+    if (isBike) this.throwRider(victim);
+    victim.destroy();
+
+    // The figure's own parked car goes with it: its place is taken by the one now
+    // being driven, so the car it stepped out of is not left standing twice.
+    if (this.parked) {
+      this.parkedGroup.clear(true, true);
+      this.parked = null;
+    }
+    this.onFoot = false;
+    this.clearOfficers();
+
+    this.carTint = tint;
+    if (isBike) {
+      this.carTexture = 'moto';
+      this.onBike = true;
+      this.topSpeed = BIKE_SPEED;
+      this.boostMult = BIKE_BOOST;
+      this.gripBase = BIKE_GRIP;
+      this.turnRate = BIKE_TURN;
+      this.player.setTexture('moto').setTint(tint);
+      this.player.body.setSize(22, 14, true);
+    } else {
+      this.carTexture = 'traffic';
+      this.onBike = false;
+      this.topSpeed = this.baseSpeed * handling;
+      this.boostMult = CARS[this.carIndex].boost;
+      this.gripBase = CARS[this.carIndex].grip;
+      this.turnRate = CAR_TURN;
+      this.player.setTexture('traffic').setTint(tint);
+      this.player.body.setSize(36, 20, true);
+    }
+    this.player.setFlipX(false).setRotation(vr);
+    this.player.body.reset(vx, vy);
+    this.player.setVelocity(0, 0);
+    this.drawControls();
+    haptic('tick');
   }
 
   // The car stops where it stands and is left in the street, solid. The driver
@@ -2831,6 +3012,18 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
+  // The swap: from the seat it takes a moving civilian car, and on foot it gets
+  // the figure into any car close by, the same as the door key does.
+  swapCar() {
+    if (this.state !== STATE.PLAYING || this.hidden) return;
+    if (this.onFoot) {
+      const target = this.onFootCarTarget();
+      if (target) this.takeCarOnFoot(target);
+      return;
+    }
+    this.jackCar();
+  }
+
   // Pulling up beside a civilian car and taking it leaves the old car standing
   // in the street. Done out of the police's sight, that is enough to throw them
   // off: for a few seconds they keep driving to the car that was left behind.
@@ -2989,6 +3182,101 @@ export class GameScene extends Phaser.Scene {
       this.nextWanted = this.elapsed + WANTED_EVERY_MS;
     }
     if (this.policeGroup.getChildren().length < MAX_POLICE) this.spawnPolice();
+  }
+
+  // ---- Near misses ---------------------------------------------------------
+
+  // A civilian car that goes by close without touching pays a small bonus and
+  // keeps the cash combo alive. Nothing pays while the car is boosting, and a car
+  // is only paid once per pass: it has to pull clear before it can pay again.
+  updateNearMiss() {
+    if (this.state !== STATE.PLAYING || this.hidden || this.onFoot || this.inFar) return;
+    if (this.boosting) return;
+    const p = this.player;
+    this.traffic.getChildren().forEach((car) => {
+      const d = Phaser.Math.Distance.Between(car.x, car.y, p.x, p.y);
+      if (car.nearMissReady === undefined) car.nearMissReady = true;
+      if (!car.nearMissReady) {
+        if (d > NEAR_MISS_CLEAR) car.nearMissReady = true;
+        return;
+      }
+      if (d > NEAR_MISS_REACH || d < this.touchReach(car)) return;
+      car.nearMissReady = false;
+      this.nearMissPaid();
+    });
+  }
+
+  // How close the two can be before they are touching: a near miss is just outside
+  // that, so a car that was actually hit never pays the bonus as well. The bodies
+  // are 36 by 20 for a car and 22 by 14 for a bike, so the centres meet at about
+  // these distances when they touch.
+  touchReach(car) {
+    return car.isBike ? 26 : 34;
+  }
+
+  // The bonus goes into the takings and keeps the combo alive, like a pickup.
+  nearMissPaid() {
+    const kept = this.elapsed <= this.comboUntil;
+    this.combo = kept ? Math.min(COMBO_MAX, this.combo + 1) : 1;
+    this.comboUntil = this.elapsed + COMBO_WINDOW_MS;
+    if (this.combo > this.runStats.combo) this.runStats.combo = this.combo;
+    this.pay(NEAR_MISS_PAY * this.combo);
+    playTick();
+  }
+
+  // ---- Drift bonus -------------------------------------------------------
+
+  // The car's sideways angle: how far the nose is off the line it is travelling
+  // on. A car going straight has none; a car in a slide has a good deal.
+  slideAngle() {
+    const v = this.player.body.velocity;
+    if (Math.hypot(v.x, v.y) < 1) return 0;
+    return Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(v.y, v.x) - this.player.rotation));
+  }
+
+  // A slide held above the set speed and sideways angle fills the meter, which
+  // pays cash out in short steps. The slide ends the moment the car grips again,
+  // stops, or hits anything: the meter is cashed in when it does.
+  updateDrift(dt) {
+    const v = this.player.body.velocity;
+    const speed = Math.hypot(v.x, v.y);
+    const sliding =
+      this.state === STATE.PLAYING &&
+      !this.hidden &&
+      !this.onFoot &&
+      !this.inFar &&
+      !this.pit &&
+      this.elapsed >= this.stopUntil &&
+      speed > DRIFT_SPEED &&
+      this.slideAngle() > DRIFT_ANGLE;
+
+    if (!sliding) {
+      this.endDrift();
+      return;
+    }
+    this.driftOn = true;
+    this.drift += DRIFT_RATE * dt;
+    while (this.drift - this.driftPaid >= DRIFT_PAY_STEP) {
+      this.driftPaid += DRIFT_PAY_STEP;
+      this.pay(DRIFT_PAY_STEP);
+    }
+  }
+
+  // The slide is over: the part of the meter not yet paid is lost, and the tag
+  // goes. A hit or a stop does the same thing through this.
+  endDrift() {
+    if (!this.driftOn && this.drift === 0) return;
+    this.driftOn = false;
+    this.drift = 0;
+    this.driftPaid = 0;
+  }
+
+  // The DRIFT tag beside the takings, lit only while a slide is held.
+  paintDrift() {
+    if (!this.driftText) return;
+    const show = this.driftOn && this.state === STATE.PLAYING;
+    this.driftText.setVisible(show);
+    if (show) this.driftText.setPosition(this.cashText.x + this.cashText.width + 44, HUD_TOP + 14);
   }
 
   // ---- Skid marks --------------------------------------------------------
@@ -4784,7 +5072,7 @@ export class GameScene extends Phaser.Scene {
     if (this.state === STATE.PAUSED && pressed(this.keys.H)) this.toggleReduceMotion();
     if (pressed(this.keys.M)) this.toggleMute();
     if (pressed(this.keys.N)) this.cycleStation();
-    if (pressed(this.keys.E)) this.jackCar();
+    if (pressed(this.keys.E)) this.swapCar();
     if (pressed(this.keys.F)) this.toggleOnFoot();
     // On foot the Space key fires and Q reloads; nothing fires from the seat.
     if (this.state === STATE.PLAYING && this.onFoot) {
@@ -4877,7 +5165,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (this.touchUi && this.inSwapButton(pointer)) {
-      this.jackCar();
+      this.swapCar();
       return;
     }
     // On foot the horn button is the reload button.
@@ -5074,6 +5362,13 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100);
     this.cashText = this.add.text(18, HUD_TOP + 2, '$0', style).setScrollFactor(0).setDepth(100);
+    // The drift tag: cyan, beside the takings, lit only while a slide is held.
+    this.driftText = this.add
+      .text(0, 0, 'DRIFT', { fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: '#00e5ff' })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(100)
+      .setVisible(false);
     // The combo sits beside the takings, wherever their width puts it.
     this.comboText = this.add
       .text(0, 0, '×1', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#9aa0ad' })
@@ -6287,6 +6582,7 @@ export class GameScene extends Phaser.Scene {
 
     this.drawBoostBar();
     this.drawDamageBar();
+    this.paintDrift();
     this.drawHeatBar();
     this.drawMinimapDots();
     this.drawMirror();
@@ -6643,6 +6939,36 @@ export class GameScene extends Phaser.Scene {
     this.cashGroup.getChildren().forEach((coin) => {
       if (coin.active) dot(coin.x, coin.y, 2);
     });
+
+    // The garages: a small amber square at each door while it is ready to hide
+    // the car, dimmed while it is shuttered, and a bigger one for the home garage.
+    // They belong to the home city, so they are only drawn while the car is there.
+    const garageDot = (x, y, size, lit) => {
+      const mx = m.x + (x - ox) * k;
+      const my = m.y + y * k;
+      if (mx < m.x || mx > m.x + m.size || my < m.y || my > m.y + m.size) return;
+      g.fillStyle(0xffb43c, lit ? 0.95 : 0.3);
+      g.fillRect(mx - size / 2, my - size / 2, size, size);
+    };
+    if (!far) {
+      (this.garages || []).forEach((gar) => {
+        garageDot(gar.trigger.x, gar.trigger.y, 3.6, gar.open);
+      });
+      if (this.homeBay) {
+        const hb = this.homeBay;
+        garageDot((hb.x0 + hb.x1) / 2, hb.y1, 5.6, true);
+      }
+    }
+
+    // The spare wheel, as a small grey ring, for as long as it is on the street.
+    if (this.spare && !this.spare.taken) {
+      g.lineStyle(1.6, 0x9aa0ad, 0.95);
+      const sx = m.x + (this.spare.x - ox) * k;
+      const sy = m.y + this.spare.y * k;
+      if (sx >= m.x && sx <= m.x + m.size && sy >= m.y && sy <= m.y + m.size) {
+        g.strokeCircle(sx, sy, 3.2);
+      }
+    }
 
     g.fillStyle(0xff2e8a, 1);
     this.policeGroup.getChildren().forEach((car) => dot(car.x, car.y, 2.6));

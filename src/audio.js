@@ -259,6 +259,12 @@ export function playCash() {
   tone(1319, { type: 'triangle', at: 0.06, dur: 0.12, gain: 0.14, attack: 0.005 });
 }
 
+/// One soft tick: a near miss with a civilian car, quiet enough not to jar.
+export function playTick() {
+  if (!usable()) return;
+  tone(1480, { type: 'sine', dur: 0.04, gain: 0.05, attack: 0.004 });
+}
+
 /// A rising and falling wail: another police car has joined in, or the sirens
 /// are right behind a car dragging on a flat tyre, when they come up louder.
 export function playSiren(louder = false) {
