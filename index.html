@@ -3,10 +3,28 @@
 <title>Neon Streets Mini Game</title>
 <link rel="stylesheet" href="styles/main.css">
 
-<div id="stage"></div>
+<div id="stage"><p id="loading">LOADING</p></div>
+
+<!-- The module graph is fetched up front, in parallel. Left alone, the browser
+     finds each module only after the one above it has arrived — main, then the
+     scene, then the icons, then the symbol library — so a phone waits on a long
+     chain of requests one after another before the first frame can be drawn.
+     A preload the browser does not know is ignored, so this is safe anywhere. -->
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="src/scenes/GameScene.js">
+<link rel="modulepreload" href="src/icons.js">
+<link rel="modulepreload" href="vendor/symbols.js">
+<link rel="modulepreload" href="src/textures.js">
+<link rel="modulepreload" href="src/audio.js">
+<link rel="modulepreload" href="src/best.js">
+<link rel="modulepreload" href="src/haptics.js">
+<link rel="modulepreload" href="src/theme.js">
 
 <!-- Phaser is a classic script, not a module: it defines the global `Phaser`.
-     Classic scripts run before module scripts, which are deferred, so main.js
-     can rely on `Phaser` already existing without importing anything. -->
-<script src="vendor/phaser.min.js"></script>
+     It is deferred, so the page reads and paints its loading line at once
+     rather than holding a blank page while a megabyte of engine arrives: a
+     blocking script here stops the page being drawn until the engine is down.
+     main.js waits for `Phaser` itself, so the order the two run in does not
+     matter. -->
+<script defer src="vendor/phaser.min.js"></script>
 <script type="module" src="src/main.js"></script>
