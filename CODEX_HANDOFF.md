@@ -14,7 +14,7 @@ Turn the GTA-style driving run on these streets into Rainy Corner's loop: **you 
 
 ## Phase
 
-Vertical slice complete and public. The debt/job loop, on-foot play (walk, aim, fire, officers), fares, deliveries, bank, spray shop, weather, day/night and the second district are all in. The open work is balance and polish — the roadmap at the bottom of the chat holds what is next.
+**Feature-complete and closed.** The game is public at the Pages URL above and the roadmap is fully done: 60 of 60 items. No pending work — any future change starts from a fresh request rather than from this roadmap.
 
 ## Latest work
 
