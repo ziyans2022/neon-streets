@@ -2,7 +2,7 @@
 
 ## Goal
 
-Turn the GTA-style driving run on these streets into Rainy Corner's loop: **you owe Sal $1,500, so you work the night** — take the jobs he hands over, carry the bag across a rain-wet city, keep the heat down, and clear the debt before the police or the car ends the run.
+Turn the GTA-style driving run on these streets into Rainy Corner's loop: **you owe Sal $2,500, so you work the night** — take the jobs he hands over, carry the bag across a rain-wet city, keep the heat down, and clear the debt before the police or the car ends the run. The bank vault pays a fat slice ($900) but never the whole debt on its own; the bag jobs (from $600, each one after pays more) are the way the debt is meant to fall.
 
 ## Deployment (standing rule)
 
@@ -14,7 +14,7 @@ Turn the GTA-style driving run on these streets into Rainy Corner's loop: **you 
 
 ## Phase
 
-Vertical slice (gameplay loop). The debt/job loop, its HUD and its win condition are in; on-foot play is not.
+Vertical slice complete and public. The debt/job loop, on-foot play (walk, aim, fire, officers), fares, deliveries, bank, spray shop, weather, day/night and the second district are all in. The open work is balance and polish — the roadmap at the bottom of the chat holds what is next.
 
 ## Latest work
 

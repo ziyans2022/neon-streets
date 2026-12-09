@@ -99,7 +99,7 @@ const DEFAULT_STATION = 1; // the chase tune, until the dial is turned
 const BOOST_DRAIN = 0.55; // tank spent per second of boost
 const BOOST_RECHARGE = 0.16; // tank refilled per second of driving
 const BOOST_MIN = 0.15; // tank needed before a burst can start
-const PED_COUNT = 18;
+const PED_COUNT = 12;
 const PED_SPEED = 55;
 const PED_COST = 100; // what hitting someone on foot takes off the takings
 const PED_RESPAWN_MS = 4000;
@@ -107,7 +107,7 @@ const PED_PAD = 26; // how far the sidewalk sits outside a block
 const GARAGE_COUNT = 4;
 const GARAGE_HIDE_MS = 3000; // how long the car stays out of sight
 const GARAGE_COOLDOWN_MS = 6000; // how long a door stays shut after it opens
-const BANK_PAY = 2500; // what the vault pays into the takings
+const BANK_PAY = 900; // what the vault pays: a fat slice, never the whole debt on its own
 const BANK_HOLD_MS = 6000; // the car has to stand still beside the door this long
 const BANK_RANGE = 150; // how close to the door the car has to be
 const BANK_SETTLE_MS = 250; // a car that has eased off this long is counted as stopped
@@ -125,7 +125,7 @@ const DAMAGE_SMOKE = 0.35; // below this the bonnet smokes
 const GARAGE_REPAIR = 0.5; // what a visit to a garage puts right
 const BAY_REPAIR_MS = 4000; // how long the home bay takes to put the car's damage right
 const SCAN_HOLD_MS = 3000; // how long a line from the police scanner stays up
-const TRAFFIC_CARS = 30; // the whole fleet is out on the roads from the start
+const TRAFFIC_CARS = 20; // the fleet: fewer than the streets could hold, so a phone keeps its frames
 const TRAFFIC_SPEED = 130;
 const TRAFFIC_LANE = 30; // how far each direction runs from a road's centre line
 const TRAFFIC_TURN = 0.35; // how often a car turns at a junction
@@ -159,7 +159,7 @@ const SPARE_PICK = 26; // how close the car has to pass over it to take it
 const RAIN_MS = 40000; // how long a shower lasts once it starts
 const RAIN_FIRST = [30000, 50000]; // when the first shower of a run arrives
 const RAIN_GAP = [55000, 85000]; // how long the streets stay dry in between
-const RAIN_DROPS = 130;
+const RAIN_DROPS = 90;
 const ICE_SLIP = 0.35; // black ice multiplies how far the car carries its turn
 const ICE_SOON_MS = 6000; // the radar calls the ice this long before it arrives
 const HELI_FROM = 3; // the wanted level that puts a helicopter up
@@ -199,9 +199,9 @@ const DELIVERY_BONUS = 150; // paid on top when the player reaches the door firs
 // starts in the red for. Every job Sal hands over is a bag carried across the
 // city, everything the night makes comes off what is owed, and the run is won
 // the moment the debt is clear — the night ends with Sal letting you go.
-const SAL_DEBT = 1500; // what the run owes Sal before a wheel turns
-const SAL_PAY = 500; // what the first job from Sal pays off the debt
-const SAL_PAY_STEP = 250; // and each job after it pays this much more
+const SAL_DEBT = 2500; // what the run owes Sal before a wheel turns: a night of work, not one lucky hit
+const SAL_PAY = 600; // what the first job from Sal pays off the debt
+const SAL_PAY_STEP = 300; // and each job after it pays this much more
 const SAL_COL = 4; // the block Sal's store stands on
 const SAL_ROW = 4;
 const SAL_RANGE = 150; // how close to the corner the bag is handed over
@@ -228,8 +228,8 @@ const JACK_RANGE = 110; // how close a civilian car has to be to be taken
 const JACK_SIGHT = 420; // how close the police must be to see the swap
 const JACK_DECOY_MS = 4000; // how long they keep driving to the car left behind
 const SWAP_RADIUS = 38; // the touch button for taking a car
-const HORN_RADIUS = 24; // the touch button for the horn
-const DOOR_RADIUS = 24; // the touch button for getting out of the car or back in
+const HORN_RADIUS = 34; // the touch button for the horn, sized for a thumb
+const DOOR_RADIUS = 34; // the touch button for getting out of the car or back in
 const WALK_SPEED = 90; // the driver on foot walks at this pace
 const GET_IN_RANGE = 60; // how close on foot to the car it can be got back into
 const ON_FOOT_CAR_RANGE = 70; // how close on foot a car can be got into, from any side
@@ -254,7 +254,7 @@ const HORN_AWAY = 170; // how fast they step
 const NIGHT_FIRST = 45000; // halfway into a normal run the city goes dark
 const NIGHT_MS = 40000; // how long night lasts before the day comes back
 const SKID_FADE_MS = 10000; // how long a mark stays on the road
-const SKID_MAX = 240; // how many marks are kept before the oldest goes
+const SKID_MAX = 150; // how many marks are kept before the oldest goes
 const SKID_SPEED = 110; // how fast the car must be going to leave any
 const SKID_TURN = 2.4; // how fast it must be swinging round, in rad per second
 const SKID_BRAKE = 1400; // or how hard it must be stopping, in px per second
@@ -269,7 +269,7 @@ const DRIFT_PAY_STEP = 40; // the meter pays out in cash each time it reaches th
 // once per pass, and it has to pull well clear before it can pay again.
 const NEAR_MISS_REACH = 46; // how close the two centres have to come, in pixels
 const NEAR_MISS_CLEAR = 80; // how far apart they have to be again before it can pay again
-const NEAR_MISS_PAY = 60; // what a near miss pays into the takings
+const NEAR_MISS_PAY = 40; // what a near miss pays into the takings: pocket money, not the mortgage
 // The railway: a freight line over the west edge of the city, through the top
 // row of blocks, with two level crossings and a shed it runs into at the end.
 const RAIL_ROW = 0; // the block row the line runs through
@@ -577,7 +577,7 @@ export class GameScene extends Phaser.Scene {
       'Neon Streets',
       this.touchUi ? 'Tap to start' : 'Press Space to start',
       this.touchUi
-        ? 'Stick to drive · round button boost & fire · E swap · F get out'
+        ? 'Stick to drive · big button boost, fire on foot · horn clears walkers · door walks'
         : 'WASD drive · SPACE handbrake · SHIFT boost · E swap · F get out · Q fire on foot · P pause · M mute',
       { text: this.bestLine(), isNew: false }
     );
@@ -6033,7 +6033,7 @@ export class GameScene extends Phaser.Scene {
     // One line above the title saying what a run is for, so a player who has
     // never seen the game knows the goal before the first tap.
     this.goalText = this.add
-      .text(0, 0, 'Pay Sal the $1,500 · take his bag jobs · ×N grows the cash', {
+      .text(0, 0, 'Pay Sal the $2,500 · his bag jobs pay the most · dodge the police', {
         fontFamily: FONT,
         fontSize: '15px',
         fontStyle: '500',
