@@ -56,7 +56,7 @@ const STATIONS = [
     padGain: 0.028,
     melodyType: 'sine',
     melodyCutoff: 3000,
-    melodyGain: 0.055,
+    melodyGain: 0.095,
     scoop: true, // the whistle slides up into each note
     roots: THEME_ROOTS,
     chords: THEME_CHORDS,
@@ -75,7 +75,7 @@ const STATIONS = [
     padGain: 0.03,
     melodyType: 'sine',
     melodyCutoff: 3200,
-    melodyGain: 0.055,
+    melodyGain: 0.095,
     scoop: true,
     roots: THEME_ROOTS,
     chords: THEME_CHORDS,
@@ -94,7 +94,7 @@ const STATIONS = [
     padGain: 0.024,
     melodyType: 'sawtooth',
     melodyCutoff: 1900,
-    melodyGain: 0.045,
+    melodyGain: 0.08,
     scoop: true,
     pluck: true, // the riff is picked short, like strings
     roots: [110.0, 98.0, 87.31, 82.41], // Am, G, F, E
@@ -286,6 +286,60 @@ export function playCash() {
 export function playTick() {
   if (!usable()) return;
   tone(1480, { type: 'sine', dur: 0.04, gain: 0.05, attack: 0.004 });
+}
+
+// The engine: a low hum under the whole run, rising with the speed. It is one
+// oscillator pair held open rather than notes, so it is cheap and never steps.
+let engine = null;
+
+/// Starts the hum. Safe to call again while it is already running.
+export function startEngine() {
+  if (!ctx || !master || engine) return;
+  const osc = ctx.createOscillator();
+  const sub = ctx.createOscillator();
+  const lp = ctx.createBiquadFilter();
+  const g = ctx.createGain();
+  osc.type = 'sawtooth';
+  sub.type = 'square';
+  osc.frequency.value = 44;
+  sub.frequency.value = 22;
+  lp.type = 'lowpass';
+  lp.frequency.value = 200;
+  g.gain.value = 0;
+  osc.connect(lp);
+  sub.connect(lp);
+  lp.connect(g);
+  g.connect(master);
+  osc.start();
+  sub.start();
+  engine = { osc, sub, lp, g };
+}
+
+/// Sets the hum to the speed of the night: 0 parked, 1 flat out.
+export function enginePitch(power) {
+  if (!engine) return;
+  const p = Math.max(0, Math.min(1, Number(power) || 0));
+  engine.osc.frequency.value = 44 + p * 58;
+  engine.sub.frequency.value = 22 + p * 29;
+  engine.lp.frequency.value = 200 + p * 520;
+  engine.g.gain.value = 0.014 + p * 0.05;
+}
+
+/// The hum goes out with the run, the pause, or the page.
+export function stopEngine() {
+  if (!engine) return;
+  const e = engine;
+  engine = null;
+  try {
+    e.osc.stop();
+    e.sub.stop();
+  } catch (err) {
+    // An oscillator already stopped is not an error worth having.
+  }
+  e.osc.disconnect();
+  e.sub.disconnect();
+  e.lp.disconnect();
+  e.g.disconnect();
 }
 
 /// A rising and falling wail: another police car has joined in, or the sirens

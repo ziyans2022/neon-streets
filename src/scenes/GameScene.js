@@ -21,6 +21,9 @@ import {
   stopTune,
   updateTune,
   unlockAudio,
+  startEngine,
+  enginePitch,
+  stopEngine,
   setStation,
   stationName,
   STATION_COUNT
@@ -36,8 +39,8 @@ const CASH_VALUE = 100;
 const CASH_RESPAWN_MS = 3000;
 const COMBO_WINDOW_MS = 2000; // pick up again inside this and the combo rises
 const COMBO_MAX = 5;
-const FIRST_WANTED_MS = 2500;
-const WANTED_EVERY_MS = 6500;
+const FIRST_WANTED_MS = 15000; // the first police car comes later, so the night starts learnable
+const WANTED_EVERY_MS = 12000; // and the chase builds more slowly after that
 const MAX_POLICE = 6;
 const COOL_START_MS = 12000; // unseen this long and one star comes off
 const COOL_EVERY_MS = 8000; // and one more for every stretch this long after that
@@ -98,7 +101,7 @@ const BOOST_RECHARGE = 0.16; // tank refilled per second of driving
 const BOOST_MIN = 0.15; // tank needed before a burst can start
 const PED_COUNT = 18;
 const PED_SPEED = 55;
-const PED_COST = 200; // what hitting someone on foot takes off the takings
+const PED_COST = 100; // what hitting someone on foot takes off the takings
 const PED_RESPAWN_MS = 4000;
 const PED_PAD = 26; // how far the sidewalk sits outside a block
 const GARAGE_COUNT = 4;
@@ -115,9 +118,9 @@ const SPRAY_COST = 500; // what a respray takes off the takings
 const SPRAY_SHUT_MS = 20000; // how long the shop stays shut afterwards
 const SPRAY_RANGE = 80; // how close to the door the car has to be
 const SPRAY_SLOW = 50; // and how near a stop, so it is never charged by accident
-const DAMAGE_TRAFFIC = 0.1; // what a shunt with a civilian car takes off the car
-const DAMAGE_ROADBLOCK = 0.2; // and driving into a roadblock
-const DAMAGE_SPIKE = 0.15; // and running over a strip of spikes
+const DAMAGE_TRAFFIC = 0.06; // what a shunt with a civilian car takes off the car
+const DAMAGE_ROADBLOCK = 0.1; // and driving into a roadblock
+const DAMAGE_SPIKE = 0.08; // and running over a strip of spikes
 const DAMAGE_SMOKE = 0.35; // below this the bonnet smokes
 const GARAGE_REPAIR = 0.5; // what a visit to a garage puts right
 const BAY_REPAIR_MS = 4000; // how long the home bay takes to put the car's damage right
@@ -126,7 +129,7 @@ const TRAFFIC_CARS = 30; // the whole fleet is out on the roads from the start
 const TRAFFIC_SPEED = 130;
 const TRAFFIC_LANE = 30; // how far each direction runs from a road's centre line
 const TRAFFIC_TURN = 0.35; // how often a car turns at a junction
-const TRAFFIC_COST = 100; // what a shunt takes off the takings
+const TRAFFIC_COST = 60; // what a shunt takes off the takings
 const TRAFFIC_STOP_MS = 700; // how long a shunt holds the player's car still
 const TRAFFIC_GRACE_MS = 1200; // a second touch during that stop is not charged
 const RIVAL_SPEED = 200; // quick enough to beat the player to a bundle
@@ -138,7 +141,7 @@ const RIVAL_RESPAWN_MS = 6000; // a bundle it takes is back on the street later
 const ROADBLOCK_FROM = 4; // the wanted level that brings the barriers out
 const ROADBLOCK_CLEAR_MS = 8000; // a barrier is taken down after this
 const ROADBLOCK_EVERY_MS = 7000; // how soon another can be set up
-const ROADBLOCK_COST = 300; // what driving into one costs
+const ROADBLOCK_COST = 150; // what driving into one costs
 const ROADBLOCK_SIDE = 30; // how far each parked car sits from the centre line
 const SPIKE_FROM = 4; // the wanted level that brings the spike strips out
 const SPIKE_CLEAR_MS = 12000; // a strip is lifted off the road after this
@@ -201,7 +204,7 @@ const SAL_PAY = 500; // what the first job from Sal pays off the debt
 const SAL_PAY_STEP = 250; // and each job after it pays this much more
 const SAL_COL = 4; // the block Sal's store stands on
 const SAL_ROW = 4;
-const SAL_RANGE = 88; // how close to the corner the bag is handed over
+const SAL_RANGE = 150; // how close to the corner the bag is handed over
 const SAL_AWAY = [700, 1500]; // how far across the city the drop-off sits
 const SAL_MARK = 112; // how far ahead of the car the chevron floats
 const HEAT_SEGS = MAX_POLICE; // one segment of heat for each car called out
@@ -230,9 +233,9 @@ const DOOR_RADIUS = 24; // the touch button for getting out of the car or back i
 const WALK_SPEED = 90; // the driver on foot walks at this pace
 const GET_IN_RANGE = 60; // how close on foot to the car it can be got back into
 const ON_FOOT_CAR_RANGE = 70; // how close on foot a car can be got into, from any side
-const OFFICER_FROM = 140; // a police car this close to a figure on foot stops and sends one out
-const OFFICER_SPEED = 150; // out on foot, slower than the car and quicker than walking
-const OFFICER_CATCH = 18; // how close an officer gets before the run is over
+const OFFICER_FROM = 200; // a police car this close to a figure on foot stops and sends one out
+const OFFICER_SPEED = 110; // out on foot: catchable on a straight, outwalkable round corners
+const OFFICER_CATCH = 14; // how close an officer gets before the run is over
 const MAG_SIZE = 8; // rounds to a magazine
 const RELOAD_MS = 1000; // how long putting a magazine in takes
 const SHOT_GAP_MS = 220; // how soon the next round can leave the gun
@@ -564,6 +567,7 @@ export class GameScene extends Phaser.Scene {
       this.scale.off('resize', this.layout, this);
       document.removeEventListener('visibilitychange', wakeAudio);
       stopTune();
+      stopEngine();
     });
     this.layout(this.scale.gameSize);
     this.followPlayer(0, true);
@@ -573,8 +577,8 @@ export class GameScene extends Phaser.Scene {
       'Neon Streets',
       this.touchUi ? 'Tap to start' : 'Press Space to start',
       this.touchUi
-        ? 'Stick to drive · bolt to boost'
-        : 'Arrows or WASD · Shift boosts · E swap · F get out · N radio',
+        ? 'Stick to drive · round button boost & fire · E swap · F get out'
+        : 'WASD drive · SPACE brake · SHIFT boost · E swap · F get out · Q fire on foot · N radio',
       { text: this.bestLine(), isNew: false }
     );
 
@@ -1328,6 +1332,13 @@ export class GameScene extends Phaser.Scene {
       this.checkHomeGarage(delta);
     }
 
+    // The engine hum follows the speed; on foot there is none to hear.
+    enginePitch(
+      this.hidden || this.onFoot
+        ? 0
+        : Math.min(1, Math.hypot(this.player.body.velocity.x, this.player.body.velocity.y) / 280)
+    );
+
     this.updateSkids(dt);
     this.updateDrift(dt);
     this.updateNearMiss();
@@ -1441,7 +1452,7 @@ export class GameScene extends Phaser.Scene {
     // officer out after them, and then waits where it stopped: there is no one
     // at the wheel to keep coming. Getting back into a car leaves the officer
     // standing and the police come after the car again.
-    if (this.onFoot && !car.sentOut) {
+    if (this.onFoot && !car.sentOut && this.officers.length === 0) {
       const d = Phaser.Math.Distance.Between(car.x, car.y, this.player.x, this.player.y);
       if (d < OFFICER_FROM) this.sendOfficer(car);
     }
@@ -1511,6 +1522,7 @@ export class GameScene extends Phaser.Scene {
     const v = this.player.body.velocity;
     const heading = Math.atan2(v.y, v.x);
     const away = Math.sign(side) || 1;
+    this.flashHurt('PIT MANOEUVRE');
 
     this.pit = {
       until: this.elapsed + PIT_SPIN_MS,
@@ -1683,6 +1695,7 @@ export class GameScene extends Phaser.Scene {
 
     ped.hit = true;
     this.endDrift(); // a hit ends the slide
+    this.flashHurt(`HIT & RUN · −$${PED_COST}`);
     ped.respawnAt = this.elapsed + PED_RESPAWN_MS;
     this.cash = Math.max(0, this.cash - PED_COST);
     this.combo = 1; // running someone down breaks the streak
@@ -1877,7 +1890,7 @@ export class GameScene extends Phaser.Scene {
     player.setVelocity(0, 0);
     haptic('bump');
     this.shakeCamera(160, 0.004);
-    this.damageCar(DAMAGE_TRAFFIC);
+    this.damageCar(DAMAGE_TRAFFIC, `SHUNT · −$${TRAFFIC_COST}`);
   }
 
   // ---- The rival ---------------------------------------------------------
@@ -2483,7 +2496,7 @@ export class GameScene extends Phaser.Scene {
     player.setVelocity(0, 0);
     haptic('bump');
     this.shakeCamera(200, 0.006);
-    this.damageCar(DAMAGE_ROADBLOCK);
+    this.damageCar(DAMAGE_ROADBLOCK, `BARRIER · −$${ROADBLOCK_COST}`);
     this.runStats.rammed += 1;
   }
 
@@ -2647,6 +2660,7 @@ export class GameScene extends Phaser.Scene {
   burstTyre() {
     if (this.tyreOut()) return;
     this.endDrift(); // a burst tyre ends any slide
+    this.flashHurt('SPIKES · TYRE OUT');
     this.tyreUntil = this.elapsed + SPIKE_BURST_MS;
     this.tyreSide = Math.random() < 0.5 ? -1 : 1;
     this.releaseBoost(); // a flat puts the burst out and it cannot be lit again
@@ -2868,6 +2882,7 @@ export class GameScene extends Phaser.Scene {
       p.setVelocity(0, 0);
       this.endRun('Busted', 'Beaten down on foot');
     } else {
+      this.flashHurt('OFFICER HIT');
       haptic('impact');
     }
     return true;
@@ -4012,7 +4027,7 @@ export class GameScene extends Phaser.Scene {
     if (this.state === STATE.SETTLEMENT) return;
     const at = this.salDoor;
 
-    const ring = this.add.circle(at.x, at.y, 26).setStrokeStyle(3, 0xffd23f, 0.9).setDepth(6);
+    const ring = this.add.circle(at.x, at.y, 34).setStrokeStyle(3, 0xffd23f, 0.9).setDepth(6);
     this.tweens.add({
       targets: ring,
       scale: 1.3,
@@ -4033,7 +4048,19 @@ export class GameScene extends Phaser.Scene {
       ease: 'Sine.inOut'
     });
 
-    this.job = { stage: 'sal', at, bag, ring, drop: null, dropMarker: null, pay: this.jobPay };
+    // The job says its own name over the corner, so the target is read on the
+    // street and not only in the corner prompt.
+    const label = this.add
+      .text(at.x, at.y - 58, 'PAPER BAG', {
+        fontFamily: FONT,
+        fontSize: '12px',
+        fontStyle: '700',
+        color: '#ffd23f'
+      })
+      .setOrigin(0.5)
+      .setDepth(21);
+
+    this.job = { stage: 'sal', at, bag, ring, label, drop: null, dropMarker: null, pay: this.jobPay };
   }
 
   // The bag is in the car: the drop-off is marked across the city, and the map
@@ -4044,8 +4071,10 @@ export class GameScene extends Phaser.Scene {
     this.tweens.killTweensOf([job.bag, job.ring]);
     job.bag.destroy();
     job.ring.destroy();
+    job.label.destroy();
     job.bag = null;
     job.ring = null;
+    job.label = null;
 
     job.drop = this.randomRoadPoint(job.at, Phaser.Math.Between(SAL_AWAY[0], SAL_AWAY[1]));
     job.dropMarker = this.add
@@ -4061,7 +4090,18 @@ export class GameScene extends Phaser.Scene {
       repeat: -1,
       ease: 'Sine.inOut'
     });
+    job.label = this.add
+      .text(job.drop.x, job.drop.y - 58, `DELIVER $${job.pay}`, {
+        fontFamily: FONT,
+        fontSize: '12px',
+        fontStyle: '700',
+        color: '#ffd23f'
+      })
+      .setOrigin(0.5)
+      .setDepth(21);
 
+    playCash();
+    this.flashGain('BAG ON BOARD');
     haptic('garageIn');
   }
 
@@ -4071,6 +4111,10 @@ export class GameScene extends Phaser.Scene {
     const job = this.job;
     this.tweens.killTweensOf(job.dropMarker);
     job.dropMarker.destroy();
+    if (job.label) {
+      job.label.destroy();
+      job.label = null;
+    }
     this.runStats.jobs += 1;
     this.jobPay = job.pay + SAL_PAY_STEP;
     haptic('tick');
@@ -4096,6 +4140,7 @@ export class GameScene extends Phaser.Scene {
   pay(amount) {
     if (this.state !== STATE.PLAYING || amount <= 0) return;
     this.cash += amount;
+    this.flashGain(`+$${amount}`);
     const owed = this.debt;
     this.debt = Math.max(0, this.debt - amount);
     if (owed > 0 && this.debt === 0) this.paidOff();
@@ -4104,6 +4149,39 @@ export class GameScene extends Phaser.Scene {
   // Off the hook: Sal lets the night go and the run ends where it stands.
   paidOff() {
     this.endRun('Off the hook', 'Sal lets you go', true);
+  }
+
+  // A credit or a cost, named in green or red for a moment under the stars, so
+  // the numbers moving on the left are never unexplained.
+  flashGain(text) {
+    if (!this.gainText) return;
+    this.tweens.killTweensOf(this.gainText);
+    this.gainText
+      .setText(text)
+      .setColor(text.startsWith('-') ? '#ff6f61' : '#7cff6b')
+      .setVisible(true)
+      .setAlpha(1);
+    this.tweens.add({
+      targets: this.gainText,
+      alpha: 0,
+      delay: 900,
+      duration: 700,
+      onComplete: () => this.gainText.setVisible(false)
+    });
+  }
+
+  // What took the bite out of the health row, said beside it for a moment.
+  flashHurt(text) {
+    if (!this.hurtText) return;
+    this.tweens.killTweensOf(this.hurtText);
+    this.hurtText.setText(text).setVisible(true).setAlpha(1);
+    this.tweens.add({
+      targets: this.hurtText,
+      alpha: 0,
+      delay: 1400,
+      duration: 700,
+      onComplete: () => this.hurtText.setVisible(false)
+    });
   }
 
   // ---- Food delivery -----------------------------------------------------
@@ -5075,6 +5153,7 @@ export class GameScene extends Phaser.Scene {
     if (this.state !== STATE.PLAYING) return;
     this.state = STATE.SETTLEMENT;
     this.physics.pause();
+    stopEngine();
     this.resetStick();
     this.releaseBoost();
     this.tyreUntil = 0; // the wheel is not called out on the closed screen
@@ -5152,7 +5231,7 @@ export class GameScene extends Phaser.Scene {
   paintChallenge() {
     if (!this.challenge || !this.challengeText) return;
     const w = this.scale.gameSize.width;
-    const y = this.viewH / 2 + 104;
+    const y = Math.min(this.viewH / 2 + 104, this.viewH - 96);
     this.challengeText
       .setText(this.challenge.text)
       .setPosition(w / 2 + 12, y)
@@ -5245,6 +5324,7 @@ export class GameScene extends Phaser.Scene {
     this.hideRecordToast();
     this.drawControls();
     startTune();
+    startEngine();
     // The car a run sets out in is the one a named-car challenge is judged on.
     this.runCarIndex = this.carIndex;
   }
@@ -5258,6 +5338,7 @@ export class GameScene extends Phaser.Scene {
       this.resetStick();
       this.releaseBoost();
       stopTune();
+      stopEngine();
       this.setOverlay(
         'Paused',
         this.touchUi ? 'Tap to resume' : 'Press P or Space to resume',
@@ -5275,6 +5356,7 @@ export class GameScene extends Phaser.Scene {
     this.clearOverlay();
     this.drawControls();
     startTune();
+    startEngine();
   }
 
   // ---- Motion -------------------------------------------------------------
@@ -5327,9 +5409,10 @@ export class GameScene extends Phaser.Scene {
     else if (this.state === STATE.SETTLEMENT) this.tryRestart();
   }
 
-  // Settlement → Loading: the scene is built again from the top.
+  // Settlement → Loading: the scene is built again from the top, and a run
+  // confirmed from the end card goes straight back into the night.
   tryRestart() {
-    if (this.clock >= this.restartAt) this.scene.restart();
+    if (this.clock >= this.restartAt) this.scene.restart({ play: true });
   }
 
   // ---- Input -------------------------------------------------------------
@@ -5647,6 +5730,32 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100)
       .setVisible(false);
+    // The money flash: every credit and cost is named for a moment, so the
+    // numbers moving on the left are never a mystery.
+    this.gainText = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: '#7cff6b' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(100)
+      .setVisible(false);
+    // The hurt flash: what took the bite out of the health row.
+    this.hurtText = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '12px', fontStyle: '700', color: '#ff6f61' })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(100)
+      .setVisible(false);
+    // The numbers on the two rows: health as a percent, heat as cars out of six.
+    this.healthNum = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '10px', fontStyle: '700', color: '#f2f4f8' })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(100);
+    this.heatNum = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '10px', fontStyle: '700', color: '#9aa0ad' })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(100);
     // The clean-ride tag: green, beside the takings, flashing for two seconds
     // when a fare with no hit on the way pays its bonus.
     this.cleanText = this.add
@@ -5918,7 +6027,7 @@ export class GameScene extends Phaser.Scene {
     // One line above the title saying what a run is for, so a player who has
     // never seen the game knows the goal before the first tap.
     this.goalText = this.add
-      .text(0, 0, 'Pay Sal the $1,500 · take the jobs he hands over', {
+      .text(0, 0, 'Pay Sal the $1,500 · take his bag jobs · ×N grows the cash', {
         fontFamily: FONT,
         fontSize: '15px',
         fontStyle: '500',
@@ -6658,6 +6767,10 @@ export class GameScene extends Phaser.Scene {
     this.heatLabel.setPosition(18, HUD_TOP + 92);
     this.healthBar = { x: 66, y: HUD_TOP + 72, w: 84, h: 8 };
     this.heatBar = { x: 66, y: HUD_TOP + 88, w: 84, h: 8 };
+    this.healthNum.setPosition(154, HUD_TOP + 76);
+    this.heatNum.setPosition(154, HUD_TOP + 92);
+    this.gainText.setPosition(w / 2, HUD_TOP + 94);
+    this.hurtText.setPosition(18, HUD_TOP + 132);
     this.goalText.setPosition(w / 2, this.viewH / 2 - 58);
     this.rainIcon.setPosition(w / 2 - 26, HUD_TOP + 56);
     this.rainText.setPosition(w / 2 - 14, HUD_TOP + 56);
@@ -6760,7 +6873,7 @@ export class GameScene extends Phaser.Scene {
   heatUp() {
     this.tweens.killTweensOf(this.heatUpText);
     this.heatUpText
-      .setText('HEAT +1')
+      .setText('WANTED +1 · MORE POLICE')
       .setPosition(this.scale.gameSize.width / 2, HUD_TOP + 64)
       .setVisible(true)
       .setAlpha(1);
@@ -6862,6 +6975,12 @@ export class GameScene extends Phaser.Scene {
     if (this.comboText.text !== comboLabel) this.comboText.setText(comboLabel);
     this.comboText.setColor(this.combo > 1 ? '#7cff6b' : '#9aa0ad');
     this.comboText.setPosition(this.cashIcon.x + 20, this.cashText.y + 8);
+
+    // The two rows say their numbers as well as their colour.
+    const healthWord = `${Math.round((this.onFoot ? this.footHealth : this.damage) * 100)}`;
+    if (this.healthNum.text !== healthWord) this.healthNum.setText(healthWord);
+    const heatWord = `${this.wanted}/6`;
+    if (this.heatNum.text !== heatWord) this.heatNum.setText(heatWord);
 
     // The job the night is on: how far off it is under the map, and the prompt
     // along the bottom that says what to do with it.
@@ -7084,7 +7203,7 @@ export class GameScene extends Phaser.Scene {
 
     const p = this.player;
     const away = Phaser.Math.Distance.Between(p.x, p.y, at.x, at.y);
-    if (away < 96) return; // at the corner itself, the ring says it all
+    if (away < 200) return; // close now: the ring and the label on the corner say it
 
     const a = Math.atan2(at.y - p.y, at.x - p.x);
     const reach = Math.min(SAL_MARK, away * 0.5);
@@ -7143,10 +7262,11 @@ export class GameScene extends Phaser.Scene {
     g.strokeRoundedRect(r.x, r.y, r.w, r.h, 6);
   }
 
-  // A heavy hit takes a bite of the car. When there is nothing left of it the
-  // car stops where it stands and the run is over.
-  damageCar(amount) {
+  // A heavy hit takes a bite of the car, and says what took it. When there is
+  // nothing left of it the car stops where it stands and the run is over.
+  damageCar(amount, why = '') {
     if (this.state !== STATE.PLAYING) return;
+    if (why) this.flashHurt(why);
     // A bite taken while a fare is in the car spoils that fare's clean ride.
     if (this.fare && this.fare.stage === 'carrying') this.fare.clean = false;
     this.damage = Math.max(0, this.damage - amount);
