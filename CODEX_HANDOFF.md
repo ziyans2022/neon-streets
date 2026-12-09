@@ -4,6 +4,14 @@
 
 Turn the GTA-style driving run on these streets into Rainy Corner's loop: **you owe Sal $1,500, so you work the night** — take the jobs he hands over, carry the bag across a rain-wet city, keep the heat down, and clear the debt before the police or the car ends the run.
 
+## Deployment (standing rule)
+
+- The public site is **https://ziyans2022.github.io/neon-streets/** — GitHub Pages serving the root of `main` of the public repository `ziyans2022/neon-streets` (remote `origin`), enabled once by the user in the repository's Settings → Pages ("Deploy from a branch", main / root).
+- **Every feature update ends with a commit and a push to `main`.** Pages picks the new commit up in a minute or two and the site updates by itself; there is no second publish step and nothing else to configure.
+- The FreeMilk preview (`publish_preview`) is separate and stays for testing in the app; pushing to GitHub is what the public link serves.
+- Check the site with a fresh private tab — the game URL is heavily cached by browsers.
+- Do **not** re-add `.github/workflows/deploy.yml`: its runner token cannot enable Pages ("Resource not accessible by integration") and it only fails the build. Branch-based deploys need no workflow.
+
 ## Phase
 
 Vertical slice (gameplay loop). The debt/job loop, its HUD and its win condition are in; on-foot play is not.
