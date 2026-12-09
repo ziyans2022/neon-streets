@@ -4186,7 +4186,7 @@ export class GameScene extends Phaser.Scene {
 
     playCash();
     this.flashGain('BAG ON BOARD');
-    if (this.tutorNeeded) this.tutorSay(`BAG ON BOARD · FOLLOW THE ARROW · THE RING PAYS $${job.pay}`);
+    if (this.tutorNeeded) this.tutorSay(`BAG ON BOARD · FOLLOW THE VIOLET ARROW TO THE PAYING RING`);
     haptic('garageIn');
   }
 
@@ -4228,7 +4228,7 @@ export class GameScene extends Phaser.Scene {
     if (near > SAL_RANGE) return;
     // The tutor walks the new driver the last stretch: slow, and onto the ring.
     if (this.tutorNeeded && job.stage === 'sal') {
-      this.tutorSay('YOU ARE THERE · SLOW ONTO THE GOLD RING TO TAKE THE BAG');
+      this.tutorSay('YOU ARE THERE · SLOW ONTO THE GREEN RING TO TAKE THE BAG');
     }
     if (job.stage === 'run') this.deliverJob();
     else this.takeJob();
@@ -5515,7 +5515,7 @@ export class GameScene extends Phaser.Scene {
     startTune();
     startEngine();
     // The first night opens with the one thing to do.
-    if (this.tutorNeeded) this.tutorSay('FOLLOW THE GOLD ARROW · STOP ON THE GOLD RING');
+    if (this.tutorNeeded) this.tutorSay('FOLLOW THE GREEN ARROW · STOP ON THE GREEN RING');
     // The car a run sets out in is the one a named-car challenge is judged on.
     this.runCarIndex = this.carIndex;
   }
@@ -5535,7 +5535,7 @@ export class GameScene extends Phaser.Scene {
         this.touchUi ? 'Tap to resume' : 'Press P or Space to resume',
         this.touchUi
           ? 'Stick drives · buttons: boost, fire on foot, horn, door, swap'
-          : 'WASD drive · SPACE handbrake · SHIFT boost · E swap · F get out · Q fire on foot · N radio · M mute · R restart'
+          : 'WASD drive · SPACE handbrake · SHIFT boost · E swap / get out · F get out · Q fire on foot · N radio · M mute · R restart'
       );
     } else if (this.state === STATE.PAUSED) {
       this.resume();
@@ -5626,7 +5626,15 @@ export class GameScene extends Phaser.Scene {
     if (this.state === STATE.PAUSED && pressed(this.keys.H)) this.toggleReduceMotion();
     if (pressed(this.keys.M)) this.toggleMute();
     if (pressed(this.keys.N)) this.cycleStation();
-    if (pressed(this.keys.E)) this.swapCar();
+    if (pressed(this.keys.E)) {
+      // E takes a car beside one; with no car in reach it is the door, so a
+      // driver who brakes and presses E expecting to step out steps out.
+      if (this.state === STATE.PLAYING && !this.hidden && !this.onFoot && !this.jackTarget()) {
+        this.toggleOnFoot();
+      } else {
+        this.swapCar();
+      }
+    }
     if (pressed(this.keys.F)) this.toggleOnFoot();
     // On foot the Space key fires and Q reloads; nothing fires from the seat.
     if (this.state === STATE.PLAYING && this.onFoot) {
@@ -6395,7 +6403,7 @@ export class GameScene extends Phaser.Scene {
       { icon: 'zap', label: 'Fastest combo' },
       { icon: 'user', label: 'Taxi fares' },
       { icon: 'car', label: 'Cars taken' },
-      { icon: 'siren', label: 'Police cars rammed' }
+      { icon: 'siren', label: 'Rammed police' }
     ];
     this.sumRows = rows.map((row) => ({
       icon: this.add
@@ -6629,7 +6637,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.motionText) return;
     const w = this.scale.gameSize.width;
     const x = w / 2;
-    const y = this.viewH / 2 + 78;
+    const y = this.viewH / 2 + 106;
     const boxW = 200;
     const boxH = 34;
 
@@ -6999,12 +7007,12 @@ export class GameScene extends Phaser.Scene {
     this.placeToast();
     this.paintMotion();
 
-    // The restart line sits under the resume hint on the pause screen, with a
-    // box of its own that is wide enough for a thumb rather than a cursor.
+    // The restart line sits below the pause screen's keys line, clear of it,
+    // with a box wide enough for a thumb rather than a cursor.
     this.restartText
       .setText(this.touchUi ? 'Tap restart · R restarts' : 'Press R to restart')
-      .setPosition(w / 2, this.viewH / 2 + 42);
-    this.restartRect = { x: w / 2 - 105, y: this.viewH / 2 + 27, w: 210, h: 30 };
+      .setPosition(w / 2, this.viewH / 2 + 74);
+    this.restartRect = { x: w / 2 - 105, y: this.viewH / 2 + 59, w: 210, h: 30 };
 
     // A card that is on screen keeps its own arrangement through a resize.
     if (this.cardGfx && this.cardGfx.visible) this.layoutSummary();

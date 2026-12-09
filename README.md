@@ -13,9 +13,9 @@ hook — Sal lets you go"), when the police make the catch ("Busted"), or when
 the car gives up ("Wrecked").
 
 - **Sal's bag jobs are the main road.** A paper bag waits beside his door on a
-  gold ring: drive onto the ring to take it, follow the gold arrow and the GPS
-  metres to the drop-off. The first job pays $600, and every job after pays
-  $300 more — three in a row clear the debt on their own.
+  green ring: drive onto the ring to take it, follow the green arrow and the GPS
+  metres to the violet ring of the drop-off. The first job pays $600, and every
+  job after pays $300 more — three in a row clear the debt on their own.
 - **Pickups, near misses and drifts are pocket money.** Cash bundles dot the
   streets ($100 a bundle, a ×5 combo within two seconds of the last one),
   passing a civilian car close without touching it pays $40, and a long slide
