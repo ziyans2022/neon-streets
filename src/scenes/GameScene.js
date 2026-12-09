@@ -4138,7 +4138,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.delivery = {
-      stage: 'waiting', // waiting | carrying
+      stage: 'waiting', // waiting | stolen (the scooter has it) | carrying
       at,
       bag,
       ring,
@@ -4279,7 +4279,11 @@ export class GameScene extends Phaser.Scene {
     const job = this.delivery;
 
     // A bag it took is run off with for a moment, and then it is back for more.
-    if (c.bag && this.elapsed >= c.bagUntil) c.bag = false;
+    // If it got clean away, the bag is gone for good and a fresh one is put out.
+    if (c.bag && this.elapsed >= c.bagUntil) {
+      c.bag = false;
+      if (job && job.stage === 'stolen') this.loseStolenBag();
+    }
     if (this.elapsed < c.stunUntil) return; // gathering itself after a shove
     if (!job) return;
 
@@ -4364,30 +4368,79 @@ export class GameScene extends Phaser.Scene {
     c.node = pick.node;
   }
 
-  // The scooter reaches the bag before the car does: it is gone, and the
-  // restaurant puts another out for the next run.
+  // The scooter reaches the bag before the car does: it runs off with it, the
+  // corner it came from stands empty, and the job waits until the bag is back
+  // or the scooter is clear away with it.
   courierTakesBag() {
     const job = this.delivery;
     const c = this.courier;
 
     this.tweens.killTweensOf([job.bag, job.ring]);
-    job.bag.destroy();
-    job.ring.destroy();
+    job.bag.setVisible(false);
+    job.ring.setVisible(false);
 
     c.bag = true;
     c.bagUntil = this.elapsed + COURIER_CARRY_MS;
     c.escape = this.randomRoadPoint(c, 700);
-    this.spawnDelivery();
+    job.stage = 'stolen';
     haptic('tick');
   }
 
+  // The car rams the scooter and the bag is dropped: it is back on its
+  // restaurant corner, waiting as any waiting bag does, and the scooter is
+  // empty until it can steal one again.
+  restoreStolenBag() {
+    const job = this.delivery;
+
+    job.stage = 'waiting';
+    job.bag.setVisible(true);
+    job.ring.setVisible(true);
+    this.tweens.add({
+      targets: job.ring,
+      scale: 1.3,
+      alpha: 0.45,
+      duration: 700,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.inOut'
+    });
+    this.tweens.add({
+      targets: job.bag,
+      y: job.at.y - 40,
+      duration: 700,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.inOut'
+    });
+    haptic('tick');
+  }
+
+  // The scooter got clean away with the bag: the job is gone with it, and the
+  // restaurant puts another out for the next run.
+  loseStolenBag() {
+    const job = this.delivery;
+
+    job.bag.destroy();
+    job.ring.destroy();
+    job.bag = null;
+    job.ring = null;
+    this.spawnDelivery();
+  }
+
   // Shoved out of the way: it is never anything more than an obstacle, so the car
-  // is not stopped and nothing is charged for it.
+  // is not stopped and nothing is charged for it. A bag it is carrying is
+  // dropped by the ram, and goes back to its corner for anyone to pick up.
   nudgeCourier(player, courier) {
     if (this.elapsed < courier.stunUntil) return;
     const away = Phaser.Math.Angle.Between(player.x, player.y, courier.x, courier.y);
     courier.setVelocity(Math.cos(away) * 260, Math.sin(away) * 260);
     courier.stunUntil = this.elapsed + COURIER_STUN_MS;
+
+    if (courier.bag) {
+      courier.bag = false;
+      const job = this.delivery;
+      if (job && job.stage === 'stolen') this.restoreStolenBag();
+    }
     haptic('bump');
   }
 
@@ -7283,7 +7336,7 @@ export class GameScene extends Phaser.Scene {
     // be taken once it is in the boot.
     if (this.delivery) {
       g.fillStyle(0xff8c3a, 1);
-      if (this.delivery.stage === 'waiting') dot(this.delivery.at.x, this.delivery.at.y, 3.8);
+      if (this.delivery.stage === 'waiting' || this.delivery.stage === 'stolen') dot(this.delivery.at.x, this.delivery.at.y, 3.8);
       else if (this.delivery.drop) dot(this.delivery.drop.x, this.delivery.drop.y, 3.8);
     }
 
