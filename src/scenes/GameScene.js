@@ -169,6 +169,8 @@ const HELI_CALL_MS = 6000; // how soon the light can call another car in
 const FARE_PAY = 400; // what a fare pays however late it is
 const FARE_TIP = 300; // the full tip for arriving on time
 const FARE_TIP_STEP = 15; // the tip loses this much for every second late
+const FARE_CLEAN_BONUS = 100; // on top of fare and tip for a fare with no hit on the way
+const CLEAN_RIDE_MS = 2000; // how long the CLEAN RIDE tag flashes for
 const FARE_MS = 20000; // the run to the drop-off is worth a full tip up to here
 const FARE_PICKUP_RANGE = 80; // how close the car has to stop beside a passenger
 const FARE_DROP_RANGE = 90;
@@ -1516,6 +1518,9 @@ export class GameScene extends Phaser.Scene {
       spin: -away * PIT_SPIN_RATE
     };
     this.pitCooldownUntil = this.elapsed + PIT_COOLDOWN_MS;
+
+    // A shove is a hit on the way, even though it costs no damage.
+    if (this.fare && this.fare.stage === 'carrying') this.fare.clean = false;
 
     this.shakeCamera(260, 0.007);
     haptic('impact');
@@ -3334,6 +3339,28 @@ export class GameScene extends Phaser.Scene {
     if (show) this.driftText.setPosition(this.cashText.x + this.cashText.width + 44, HUD_TOP + 14);
   }
 
+  // The CLEAN RIDE tag beside the takings, flashing for two seconds when a
+  // spotless fare pays its bonus.
+  showCleanRide() {
+    if (!this.cleanText) return;
+    this.tweens.killTweensOf(this.cleanText);
+    this.cleanText.setVisible(true).setAlpha(1);
+    this.cleanText.setPosition(this.cashText.x + this.cashText.width + 44, HUD_TOP + 14);
+    this.tweens.add({
+      targets: this.cleanText,
+      alpha: 0,
+      delay: CLEAN_RIDE_MS - 400,
+      duration: 400,
+      onComplete: () => this.cleanText.setVisible(false)
+    });
+  }
+
+  // It stays beside the takings while it flashes, wherever their width puts it.
+  paintCleanRide() {
+    if (!this.cleanText || !this.cleanText.visible) return;
+    this.cleanText.setPosition(this.cashText.x + this.cashText.width + 44, HUD_TOP + 14);
+  }
+
   // ---- Skid marks --------------------------------------------------------
 
   // A hard turn or a hard stop at speed leaves two dark lines on dry road and a
@@ -3870,6 +3897,9 @@ export class GameScene extends Phaser.Scene {
 
     fare.drop = this.randomRoadPoint(fare.at, FARE_AWAY);
     fare.dueAt = this.elapsed + FARE_MS;
+    // The fare starts clean: any hit or bite of damage on the way spoils it.
+    fare.clean = true;
+    fare.damageAtTake = this.damage;
 
     fare.dropMarker = this.add
       .circle(fare.drop.x, fare.drop.y, 34)
@@ -3894,8 +3924,11 @@ export class GameScene extends Phaser.Scene {
     const fare = this.fare;
     const over = Math.max(0, this.elapsed - fare.dueAt);
     const tip = Math.max(0, FARE_TIP - Math.floor(over / 1000) * FARE_TIP_STEP);
-    this.pay(FARE_PAY + tip);
+    // A ride with no hit and no bite taken on the way earns a little extra.
+    const bonus = fare.clean ? FARE_CLEAN_BONUS : 0;
+    this.pay(FARE_PAY + tip + bonus);
     this.runStats.fares += 1;
+    if (bonus) this.showCleanRide();
 
     this.tweens.killTweensOf(fare.dropMarker);
     fare.dropMarker.destroy();
@@ -5561,6 +5594,14 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100)
       .setVisible(false);
+    // The clean-ride tag: green, beside the takings, flashing for two seconds
+    // when a fare with no hit on the way pays its bonus.
+    this.cleanText = this.add
+      .text(0, 0, 'CLEAN RIDE', { fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: '#7cff6b' })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(100)
+      .setVisible(false);
     // The combo sits beside the takings, wherever their width puts it.
     this.comboText = this.add
       .text(0, 0, '×1', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#9aa0ad' })
@@ -6793,6 +6834,7 @@ export class GameScene extends Phaser.Scene {
     this.drawBoostBar();
     this.drawDamageBar();
     this.paintDrift();
+    this.paintCleanRide();
     this.drawHeatBar();
     this.drawMinimapDots();
     this.drawMirror();
@@ -7052,6 +7094,8 @@ export class GameScene extends Phaser.Scene {
   // car stops where it stands and the run is over.
   damageCar(amount) {
     if (this.state !== STATE.PLAYING) return;
+    // A bite taken while a fare is in the car spoils that fare's clean ride.
+    if (this.fare && this.fare.stage === 'carrying') this.fare.clean = false;
     this.damage = Math.max(0, this.damage - amount);
     if (this.damage > 0) return;
 
