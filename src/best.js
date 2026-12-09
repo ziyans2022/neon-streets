@@ -236,3 +236,25 @@ export function saveChallenge(saved) {
     // The tick just will not outlive this session.
   }
 }
+
+// ---- The first-run tutor -------------------------------------------------
+
+const TUTOR_KEY = 'neon-streets-taught';
+
+/// Whether the first-run hints have already done their job: once the driver
+/// has taken a bag from Sal the hints stand down for good.
+export function loadTutor() {
+  try {
+    return localStorage.getItem(TUTOR_KEY) === 'done';
+  } catch (err) {
+    return false;
+  }
+}
+
+export function saveTutor() {
+  try {
+    localStorage.setItem(TUTOR_KEY, 'done');
+  } catch (err) {
+    // The hints will simply come round again next time.
+  }
+}

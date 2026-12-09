@@ -5,7 +5,7 @@
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
 import { makeTextures, PALETTE, PED_VARIANTS, TRAFFIC_TINTS } from '../textures.js';
-import { loadBest, saveBest, loadCarChoice, saveCarChoice, loadStation, saveStation, loadPaints, savePaints, loadRuns, saveRuns, loadReduceMotion, saveReduceMotion, dailyChallenge, loadChallenge, saveChallenge } from '../best.js';
+import { loadBest, saveBest, loadCarChoice, saveCarChoice, loadStation, saveStation, loadPaints, savePaints, loadRuns, saveRuns, loadReduceMotion, saveReduceMotion, dailyChallenge, loadChallenge, saveChallenge, loadTutor, saveTutor } from '../best.js';
 import { RunFlow, STATE } from '../fsm.js';
 import {
   initAudio,
@@ -557,6 +557,9 @@ export class GameScene extends Phaser.Scene {
     // one. A tick from any other day reads as no tick at all.
     this.dayCheckAt = 0;
     this.today = this.todayKey();
+    // The first-run tutor: the hints walk a new driver to the bag, the ring
+    // and the drop-off, and stand down once a bag has been taken.
+    this.tutorNeeded = !loadTutor();
     this.challenge = dailyChallenge(this.today, CARS.map((car) => car.name));
     const challengeSaved = loadChallenge();
     this.challengeMet = challengeSaved.date === this.today && Boolean(challengeSaved.met);
@@ -1244,6 +1247,7 @@ export class GameScene extends Phaser.Scene {
     car.evade = 0;
     // A flat tyre brings the sirens up louder than usual.
     if (!quiet) playSiren(this.tyreOut(), this.wanted);
+    if (this.tutorNeeded && !quiet) this.tutorSay('POLICE · DODGE, OR HIDE IN A GARAGE');
   }
 
   // ---- Rules -------------------------------------------------------------
@@ -4108,6 +4112,7 @@ export class GameScene extends Phaser.Scene {
 
     playCash();
     this.flashGain('BAG ON BOARD');
+    if (this.tutorNeeded) this.tutorSay(`BAG ON BOARD · FOLLOW THE ARROW · THE RING PAYS $${job.pay}`);
     haptic('garageIn');
   }
 
@@ -4123,6 +4128,12 @@ export class GameScene extends Phaser.Scene {
     }
     this.runStats.jobs += 1;
     this.jobPay = job.pay + SAL_PAY_STEP;
+    // A bag delivered is the tutorial passed: the hints never come back.
+    if (this.tutorNeeded) {
+      this.tutorNeeded = false;
+      saveTutor();
+      this.tutorText.setVisible(false);
+    }
     haptic('tick');
     playCash();
     this.pay(job.pay);
@@ -4137,6 +4148,10 @@ export class GameScene extends Phaser.Scene {
     if (!at) return;
     const near = Phaser.Math.Distance.Between(this.player.x, this.player.y, at.x, at.y);
     if (near > SAL_RANGE) return;
+    // The tutor walks the new driver the last stretch: slow, and onto the ring.
+    if (this.tutorNeeded && job.stage === 'sal') {
+      this.tutorSay('YOU ARE THERE · SLOW ONTO THE GOLD RING TO TAKE THE BAG');
+    }
     if (job.stage === 'run') this.deliverJob();
     else this.takeJob();
   }
@@ -4187,6 +4202,23 @@ export class GameScene extends Phaser.Scene {
       delay: 1400,
       duration: 700,
       onComplete: () => this.hurtText.setVisible(false)
+    });
+  }
+
+  // The tutor's one line: cyan over the street, held four seconds, then gone.
+  // Saying the same line again just holds it, so a hint that stays true does
+  // not flicker.
+  tutorSay(text) {
+    if (!this.tutorText || !this.tutorNeeded) return;
+    this.tweens.killTweensOf(this.tutorText);
+    if (this.tutorText.text === text && this.tutorText.visible) return;
+    this.tutorText.setText(text).setVisible(true).setAlpha(1);
+    this.tweens.add({
+      targets: this.tutorText,
+      alpha: 0,
+      delay: 4000,
+      duration: 700,
+      onComplete: () => this.tutorText.setVisible(false)
     });
   }
 
@@ -5331,6 +5363,8 @@ export class GameScene extends Phaser.Scene {
     this.drawControls();
     startTune();
     startEngine();
+    // The first night opens with the one thing to do.
+    if (this.tutorNeeded) this.tutorSay('FOLLOW THE GOLD ARROW · STOP ON THE GOLD RING');
     // The car a run sets out in is the one a named-car challenge is judged on.
     this.runCarIndex = this.carIndex;
   }
@@ -5762,6 +5796,13 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setScrollFactor(0)
       .setDepth(100);
+    // The tutor: one line at a time over the street, for the first night only.
+    this.tutorText = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '17px', fontStyle: '700', color: '#00e5ff' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(101)
+      .setVisible(false);
     // The clean-ride tag: green, beside the takings, flashing for two seconds
     // when a fare with no hit on the way pays its bonus.
     this.cleanText = this.add
@@ -6777,6 +6818,7 @@ export class GameScene extends Phaser.Scene {
     this.heatNum.setPosition(154, HUD_TOP + 92);
     this.gainText.setPosition(w / 2, HUD_TOP + 94);
     this.hurtText.setPosition(18, HUD_TOP + 132);
+    this.tutorText.setPosition(w / 2, HUD_TOP + 150);
     this.goalText.setPosition(w / 2, this.viewH / 2 - 58);
     this.rainIcon.setPosition(w / 2 - 26, HUD_TOP + 56);
     this.rainText.setPosition(w / 2 - 14, HUD_TOP + 56);
