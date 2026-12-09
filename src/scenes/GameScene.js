@@ -1239,7 +1239,7 @@ export class GameScene extends Phaser.Scene {
     car.chaseSpeed = Math.min(200, 150 + this.wanted * 5);
     car.evade = 0;
     // A flat tyre brings the sirens up louder than usual.
-    if (!quiet) playSiren(this.tyreOut());
+    if (!quiet) playSiren(this.tyreOut(), this.wanted);
   }
 
   // ---- Rules -------------------------------------------------------------
@@ -2653,7 +2653,7 @@ export class GameScene extends Phaser.Scene {
     this.nextSirenAt = this.elapsed + SPIKE_SIREN_MS;
     this.shakeCamera(200, 0.005);
     haptic('tyreBurst');
-    playSiren(true);
+    playSiren(true, this.wanted);
     this.rearWheels().forEach((w) => this.puffSmoke(w.x, w.y));
     this.damageCar(DAMAGE_SPIKE);
   }
@@ -2664,7 +2664,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.tyreOut()) return;
     if (this.elapsed < this.nextSirenAt) return;
     this.nextSirenAt = this.elapsed + SPIKE_SIREN_MS;
-    playSiren(true);
+    playSiren(true, this.wanted);
   }
 
   // ---- On foot -----------------------------------------------------------

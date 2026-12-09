@@ -290,12 +290,32 @@ export function playTick() {
 
 /// A rising and falling wail: another police car has joined in, or the sirens
 /// are right behind a car dragging on a flat tyre, when they come up louder.
-export function playSiren(louder = false) {
+/// `wanted` is the heat on the street: every star lifts the wail's pitch and
+/// shortens its cycle, so the chase is heard closing in before the cars are
+/// seen. Only the tone's speed and pitch change — the mute and the stereo live
+/// above the sirens, not inside them, and neither is touched here.
+export function playSiren(louder = false, wanted = 0) {
   if (!usable()) return;
   const gain = louder ? 0.2 : 0.09;
-  tone(620, { to: 990, type: 'sawtooth', dur: 0.3, gain });
-  tone(990, { to: 620, type: 'sawtooth', at: 0.28, dur: 0.34, gain });
-  if (louder) tone(1240, { to: 780, type: 'sawtooth', at: 0.12, dur: 0.3, gain: gain * 0.5 });
+  const step = Math.max(0, wanted - 1);
+  const pitch = Math.min(1.4, 1 + step * 0.09);
+  const speed = Math.min(1.5, 1 + step * 0.12);
+  tone(620 * pitch, { to: 990 * pitch, type: 'sawtooth', dur: 0.3 / speed, gain });
+  tone(990 * pitch, {
+    to: 620 * pitch,
+    type: 'sawtooth',
+    at: 0.28 / speed,
+    dur: 0.34 / speed,
+    gain
+  });
+  if (louder)
+    tone(1240 * pitch, {
+      to: 780 * pitch,
+      type: 'sawtooth',
+      at: 0.12 / speed,
+      dur: 0.3 / speed,
+      gain: gain * 0.5
+    });
 }
 
 /// The crash of a run ending.
