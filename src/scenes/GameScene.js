@@ -33,6 +33,7 @@ const BLOCK = 260; // side of one city block
 const ROAD = 140; // width of one road
 const COLS = 6; // blocks across and down
 const WORLD = COLS * (BLOCK + ROAD) + ROAD;
+const START_JUNCTION = 3;
 const CAR_SPEED = 240;
 const CASH_COUNT = 10;
 const CASH_VALUE = 100;
@@ -476,6 +477,9 @@ export class GameScene extends Phaser.Scene {
     // the road marks so a shadow darkens them, and under every car.
     this.blockGfx = this.add.graphics().setDepth(-14);
     this.drawCity();
+    this.headlamps = [-1, 1].map(() =>
+      this.add.image(0, 0, 'headlamp').setOrigin(0, 0.5).setDepth(3).setVisible(false)
+    );
     // The far side of the tunnel is not built here: it cannot be reached before
     // the car has crossed the city, so putting it up would only hold the first
     // frame back. It is built once the first frame has been drawn instead.
@@ -657,6 +661,8 @@ export class GameScene extends Phaser.Scene {
       dash(0, c, WORLD, c);
     }
 
+    this.drawStartJunction();
+
     // The pavements every block sits on are drawn into one layer, and so is the
     // neon along every building: a hundred blocks then cost two game objects,
     // not four hundred, while each block still reads as its own corner.
@@ -703,14 +709,7 @@ export class GameScene extends Phaser.Scene {
             // across the pavement, its two walls falling away to the eye, and
             // the roof standing on them, set back from the kerb.
             const roof = this.blockBox(x, y, w, h, fill);
-            this.add.image(roof.x, roof.y, 'roof').setDisplaySize(roof.w, roof.h).setTint(fill);
-
-            // The neon on its edge: a wide soft bloom of the colour under a
-            // thin bright line, so the sign reads as light rather than paint.
-            edges.lineStyle(7, neon, 0.07);
-            edges.strokeRect(roof.x - roof.w / 2, roof.y - roof.h / 2, roof.w, roof.h);
-            edges.lineStyle(2, neon, 0.8);
-            edges.strokeRect(roof.x - roof.w / 2 + 1, roof.y - roof.h / 2 + 1, roof.w - 2, roof.h - 2);
+            this.paintRoof(roof, fill, neon, edges);
 
             // The body the car cannot drive through, kept as its own shape and
             // never drawn: the box above it is what the street sees. It is the
@@ -726,6 +725,68 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.createRailway();
+  }
+
+  drawStartJunction() {
+    const centre = roadCentre(START_JUNCTION);
+    const markings = this.add.graphics().setDepth(-15);
+    const fixtures = this.add.graphics().setDepth(-9);
+    markings.fillStyle(0xd5dae7, 0.36);
+    for (const side of [-1, 1]) {
+      const crossing = centre + side * (ROAD / 2 + 16);
+      for (const offset of [-44, -30, -16, 16, 30, 44]) {
+        markings.fillRect(centre + offset - 4, crossing - 11, 8, 22);
+        markings.fillRect(crossing - 11, centre + offset - 4, 22, 8);
+      }
+
+      const lampX = centre + side * (ROAD / 2 + 5);
+      const lampY = centre - side * (ROAD / 2 + 5);
+      const poolX = lampX - side * 26;
+      const poolY = lampY + side * 20;
+      this.add.image(poolX, poolY, 'street-pool').setDisplaySize(148, 100).setDepth(-16);
+      for (let i = 0; i < 5; i += 1) {
+        markings.fillStyle(0xffc483, 0.17 - i * 0.02);
+        markings.fillRect(poolX - 18 + (i % 2) * 12, poolY + side * i * 8, 36 - i * 4, 2);
+      }
+      fixtures.fillStyle(0x151827, 1);
+      fixtures.fillCircle(lampX, lampY, 6);
+      fixtures.lineStyle(3, 0x778096, 1);
+      fixtures.lineBetween(lampX, lampY, lampX - side * 13, lampY);
+      fixtures.fillStyle(0xffd49b, 1);
+      fixtures.fillRoundedRect(lampX - side * 13 - 5, lampY - 3, 10, 6, 2);
+    }
+  }
+
+  paintRoof(roof, fill, neon, edges) {
+    const index = PALETTE.buildings.indexOf(fill);
+    const left = roof.x - roof.w / 2;
+    const top = roof.y - roof.h / 2;
+    const right = left + roof.w;
+    this.add.image(roof.x, roof.y, 'roof-' + index).setDisplaySize(roof.w, roof.h);
+
+    edges.lineStyle(7, neon, 0.08);
+    edges.lineBetween(left, top, right, top);
+    edges.lineStyle(2, neon, 0.51);
+    edges.lineBetween(left + 1, top + 1, right - 1, top + 1);
+    edges.lineBetween(left + 1, top + 1, left + 1, top + Math.min(38, roof.h / 3));
+
+    // Equipment follows the building dimensions and adds no gameplay randomness.
+    const detail = Math.round(left + top) % 4;
+    if (detail > 1) return;
+    const x = left + roof.w * 0.68;
+    const y = top + roof.h * 0.35;
+    edges.fillStyle(0x0a0e1a, 0.72);
+    edges.fillRoundedRect(x - 1, y + 1, 33, 23, 3);
+    edges.fillStyle(detail === 0 ? 0x46536a : 0x36515b, 1);
+    edges.fillRoundedRect(x - 5, y - 3, 32, 21, 3);
+    edges.lineStyle(1, 0x96b1be, 0.58);
+    if (detail === 0) {
+      edges.strokeCircle(x + 4, y + 7, 5);
+      edges.strokeCircle(x + 18, y + 7, 5);
+    } else {
+      edges.strokeRect(x, y, 22, 14);
+      edges.lineBetween(x + 11, y, x + 11, y + 14);
+    }
   }
 
   // The far side of the tunnel: a smaller city across the open ground, with
@@ -786,11 +847,7 @@ export class GameScene extends Phaser.Scene {
         // Its blocks stand as boxes too, so both sides of the tunnel are seen
         // from the same street and the two cities meet on one horizon.
         const roof = this.blockBox(x, y, w, h, fill);
-        this.add.image(roof.x, roof.y, 'roof').setDisplaySize(roof.w, roof.h).setTint(fill);
-        edges.lineStyle(7, neon, 0.07);
-        edges.strokeRect(roof.x - roof.w / 2, roof.y - roof.h / 2, roof.w, roof.h);
-        edges.lineStyle(2, neon, 0.8);
-        edges.strokeRect(roof.x - roof.w / 2 + 1, roof.y - roof.h / 2 + 1, roof.w - 2, roof.h - 2);
+        this.paintRoof(roof, fill, neon, edges);
 
         const building = this.add.rectangle(x, y, w, h, 0x000000, 0).setVisible(false);
         this.physics.add.existing(building, true);
@@ -1193,7 +1250,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   createPlayer() {
-    const start = { x: roadCentre(3), y: roadCentre(3) };
+    const start = { x: roadCentre(START_JUNCTION), y: roadCentre(START_JUNCTION) };
     this.player = this.physics.add.sprite(start.x, start.y, 'player').setDepth(10);
     this.player.setCollideWorldBounds(true);
     this.player.body.setSize(36, 20, true);
@@ -3614,43 +3671,32 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  // Two headlight cones off the nose of the car and a glow round the police
-  // light bars, drawn over the dark wash in the space of the view.
+  // Headlamps sit below the car and world markers. The police glows use the
+  // screen layer above the weather wash.
   drawNightLights() {
     const g = this.nightGfx;
-    if (!g) return;
     g.clear();
-    if (!this.night || !this.player || this.hidden) return;
-
-    const cam = this.cameras.main;
-    // The headlights belong to the car: a figure on foot has none.
-    if (!this.onFoot) this.drawHeadlights(g, cam);
-    this.drawPoliceGlows(g, cam);
+    const darkStreet = this.night && !this.hidden;
+    const beamsVisible = darkStreet && !this.onFoot;
+    for (const lamp of this.headlamps) lamp.setVisible(beamsVisible);
+    if (beamsVisible) this.drawHeadlights();
+    if (darkStreet) this.drawPoliceGlows(g, this.cameras.main);
   }
 
-  drawHeadlights(g, cam) {
-    const sx = this.player.x - cam.scrollX;
-    const sy = this.player.y - cam.scrollY;
-    const a = this.player.rotation;
+  drawHeadlights() {
+    const angle = this.player.rotation;
+    const forwardX = Math.cos(angle);
+    const forwardY = Math.sin(angle);
+    const nose = this.player.displayWidth / 2 - 4;
+    const spacing = this.player.displayHeight * 0.25;
 
-    for (const side of [-1, 1]) {
-      const ang = a + side * 0.13;
-      const nx = sx + Math.cos(a) * 20;
-      const ny = sy + Math.sin(a) * 20;
-      g.fillStyle(0xfff3c4, 0.17);
-      g.fillTriangle(
-        nx,
-        ny,
-        nx + Math.cos(ang - 0.22) * 210,
-        ny + Math.sin(ang - 0.22) * 210,
-        nx + Math.cos(ang + 0.22) * 210,
-        ny + Math.sin(ang + 0.22) * 210
-      );
-    }
-
-    // The lamp itself, bright enough to read as a light rather than a shape.
-    g.fillStyle(0xfff3c4, 0.5);
-    g.fillCircle(sx + Math.cos(a) * 21, sy + Math.sin(a) * 21, 4);
+    this.headlamps.forEach((lamp, index) => {
+      const side = index === 0 ? -1 : 1;
+      lamp.setPosition(
+        this.player.x + forwardX * nose - forwardY * spacing * side,
+        this.player.y + forwardY * nose + forwardX * spacing * side
+      ).setRotation(angle + side * 0.055);
+    });
   }
 
   // The glow round each police light bar, drawn over the dark wash.
@@ -4910,11 +4956,35 @@ export class GameScene extends Phaser.Scene {
     const across = 78; // how wide the vault door is along the wall
     const deep = 18;
 
+    // A stepped stone apron and two wall lamps give the bank a distinct
+    // silhouette from any of its four street faces.
+    const facade = this.add.graphics().setDepth(2);
+    const spanRect = (offset, along, width, depth) => {
+      const x = doorX + outX * offset + Math.abs(outY) * along;
+      const y = doorY + outY * offset + Math.abs(outX) * along;
+      const w = vertical ? depth : width;
+      const h = vertical ? width : depth;
+      facade.fillRect(x - w / 2, y - h / 2, w, h);
+    };
+    this.add.image(doorX + outX * 24, doorY + outY * 24, 'street-pool')
+      .setDisplaySize(vertical ? 92 : 150, vertical ? 150 : 92).setDepth(-10);
+    facade.fillStyle(0x181923, 1);
+    spanRect(9, 0, 110, 36);
+    facade.fillStyle(0x6c5241, 1);
+    spanRect(10, 0, 102, 27);
+    facade.fillStyle(0x392e2b, 1);
+    spanRect(14, 0, 96, 20);
+    facade.fillStyle(0xb88654, 1);
+    spanRect(22, 0, 94, 2);
+    facade.fillStyle(0xffdfa9, 1);
+    spanRect(2, -46, 6, 12);
+    spanRect(2, 46, 6, 12);
+
     // The vault door: dark steel in a gold frame.
     const door = this.add
-      .rectangle(doorX, doorY, vertical ? deep : across, vertical ? across : deep, 0x1b2030)
+      .rectangle(doorX, doorY, vertical ? deep : across, vertical ? across : deep, 0x29263a)
       .setDepth(2);
-    door.setStrokeStyle(3, 0xffd23f, 0.95);
+    door.setStrokeStyle(3, 0xd8a564, 0.95);
 
     // The sign on the wall beside it: a vault dial with the name under it.
     const sx = vertical ? (side === 0 ? x0 + 30 : x0 + block - 30) : doorX + across / 2 + 30;

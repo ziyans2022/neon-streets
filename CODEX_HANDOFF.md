@@ -18,6 +18,7 @@ Vertical slice complete and public. The debt/job loop, on-foot play (walk, aim, 
 
 ## Latest work
 
+- Rain-wet street art pass: crosswalks, two amber streetlamps and puddle streaks at the starting junction, tinted roof textures baked for both renderers, lit stone entrances on both banks, and soft twin headlamps drawn below the job markers. Existing city geometry and bank interaction points are reused.
 - Sal's corner store drawn on the block at `SAL_COL`/`SAL_ROW`, with its awning, lit window and name plate, and a paper bag waiting on the pavement beside the door.
 - Job loop: drive to the bag (`PICK UP · PAPER BAG, ON THE CORNER`) → the drop-off is marked across the city (`DELIVER · $N OFF WHAT YOU OWE`) → handing it over pays the debt and pays a little more each time.
 - `pay(amount)` routes every earning (cash bundles, fares, food, the bank vault, jobs) into the takings **and off the debt**; the debt reaching zero ends the run as a win ("Off the hook · Sal lets you go") with the cash sound instead of the bust.

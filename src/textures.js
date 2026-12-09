@@ -7,7 +7,7 @@ export const PALETTE = {
   pavement: 0x1f2434,
   kerb: 0x323a52,
   roadLine: 0xf5d90a,
-  buildings: [0x1f2740, 0x2a2142, 0x173137, 0x26223a],
+  buildings: [0x303c54, 0x3d314c, 0x28464a, 0x343047],
   neon: [0x00e5ff, 0xff2e88, 0xffd23f, 0x7cff6b]
 };
 
@@ -55,27 +55,58 @@ export function makeTextures(scene) {
   g.generateTexture('asphalt', 128, 128);
   g.clear();
 
-  // A building roof, drawn in near-white so the paint of the block tints it:
-  // concrete grain, the seams of the panels, and a parapet round the edge that
-  // catches the light along the top. Taken as an image it can be any size, so
-  // a block reads as a building rather than as a flat shape.
-  g.fillStyle(0xf4f6fa, 1);
-  g.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 700; i += 1) {
-    const x = Math.floor(Math.random() * 128);
-    const y = Math.floor(Math.random() * 128);
-    g.fillStyle(Math.random() < 0.5 ? 0xffffff : 0x9aa0b0, 0.04 + Math.random() * 0.07);
-    g.fillRect(x, y, Math.random() < 0.3 ? 2 : 1, 1);
+  // Bake the paint into the roof textures so Canvas and WebGL draw the same
+  // colours. The parapet catches light from the north-west.
+  PALETTE.buildings.forEach((color, index) => {
+    g.fillStyle(color, 1);
+    g.fillRect(0, 0, 128, 128);
+    g.lineStyle(1, 0xc7ddff, 0.09);
+    for (let offset = 16; offset < 128; offset += 32) {
+      g.lineBetween(offset, 5, offset, 123);
+      g.lineBetween(5, offset, 123, offset);
+    }
+    g.lineStyle(5, 0x080b16, 0.46);
+    g.lineBetween(125, 4, 125, 125);
+    g.lineBetween(4, 125, 125, 125);
+    g.lineStyle(2, 0xc7ddff, 0.22);
+    g.lineBetween(4, 3, 124, 3);
+    g.lineBetween(3, 4, 3, 124);
+    g.generateTexture('roof-' + index, 128, 128);
+    g.clear();
+  });
+
+  // Reusable pools of amber streetlight and a soft, tapered headlamp.
+  const pool = document.createElement('canvas');
+  pool.width = pool.height = 96;
+  const poolCtx = pool.getContext('2d');
+  const amber = poolCtx.createRadialGradient(48, 48, 2, 48, 48, 48);
+  amber.addColorStop(0, 'rgba(255, 195, 113, 0.3)');
+  amber.addColorStop(0.46, 'rgba(255, 170, 93, 0.12)');
+  amber.addColorStop(1, 'rgba(255, 170, 93, 0)');
+  poolCtx.fillStyle = amber;
+  poolCtx.fillRect(0, 0, 96, 96);
+  scene.textures.addCanvas('street-pool', pool);
+
+  const beam = document.createElement('canvas');
+  beam.width = 192;
+  beam.height = 80;
+  const beamCtx = beam.getContext('2d');
+  const pixels = beamCtx.createImageData(beam.width, beam.height);
+  for (let x = 0; x < beam.width; x += 1) {
+    const distance = x / (beam.width - 1);
+    const halfWidth = 5 + 34 * distance;
+    const brightness = 72 * (1 - distance) ** 2;
+    for (let y = 0; y < beam.height; y += 1) {
+      const falloff = Math.max(0, 1 - Math.abs(y + 0.5 - beam.height / 2) / halfWidth);
+      const offset = (y * beam.width + x) * 4;
+      pixels.data[offset] = 255;
+      pixels.data[offset + 1] = 236;
+      pixels.data[offset + 2] = 191;
+      pixels.data[offset + 3] = brightness * falloff ** 0.8;
+    }
   }
-  g.lineStyle(1, 0x8c92a0, 0.16);
-  for (let x = 16; x < 128; x += 32) g.lineBetween(x, 4, x, 124);
-  for (let y = 16; y < 128; y += 32) g.lineBetween(4, y, 124, y);
-  g.lineStyle(3, 0x000000, 0.2);
-  g.strokeRect(1.5, 1.5, 125, 125);
-  g.lineStyle(2, 0xffffff, 0.14);
-  g.lineBetween(4, 3, 124, 3);
-  g.generateTexture('roof', 128, 128);
-  g.clear();
+  beamCtx.putImageData(pixels, 0, 0);
+  scene.textures.addCanvas('headlamp', beam);
 
   // The edges of the screen: a soft dark frame, drawn with the canvas gradient
   // the graphics tools do not have, so the neon in the middle of the picture
