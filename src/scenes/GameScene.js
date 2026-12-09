@@ -39,8 +39,8 @@ const CASH_VALUE = 100;
 const CASH_RESPAWN_MS = 3000;
 const COMBO_WINDOW_MS = 2000; // pick up again inside this and the combo rises
 const COMBO_MAX = 5;
-const FIRST_WANTED_MS = 15000; // the first police car comes later, so the night starts learnable
-const WANTED_EVERY_MS = 12000; // and the chase builds more slowly after that
+const FIRST_WANTED_MS = 30000; // the first police car comes at half a minute: the night starts learnable
+const WANTED_EVERY_MS = 20000; // and the chase builds slowly after that
 const MAX_POLICE = 6;
 const COOL_START_MS = 12000; // unseen this long and one star comes off
 const COOL_EVERY_MS = 8000; // and one more for every stretch this long after that
@@ -578,7 +578,7 @@ export class GameScene extends Phaser.Scene {
       this.touchUi ? 'Tap to start' : 'Press Space to start',
       this.touchUi
         ? 'Stick to drive · round button boost & fire · E swap · F get out'
-        : 'WASD drive · SPACE brake · SHIFT boost · E swap · F get out · Q fire on foot · N radio',
+        : 'WASD drive · SPACE handbrake · SHIFT boost · E swap · F get out · Q fire on foot · P pause · M mute',
       { text: this.bestLine(), isNew: false }
     );
 
@@ -1240,7 +1240,7 @@ export class GameScene extends Phaser.Scene {
     car.setCollideWorldBounds(true);
     car.body.setSize(36, 20, true);
     // Slower than the player at first; each new car adds a little speed.
-    car.chaseSpeed = Math.min(200, 150 + this.wanted * 5);
+    car.chaseSpeed = Math.min(190, 130 + this.wanted * 8);
     car.evade = 0;
     // A flat tyre brings the sirens up louder than usual.
     if (!quiet) playSiren(this.tyreOut(), this.wanted);
@@ -2807,6 +2807,7 @@ export class GameScene extends Phaser.Scene {
     p.body.reset(p.x + Math.cos(side) * 26, p.y + Math.sin(side) * 26);
     this.drawControls();
     haptic('tick');
+    this.flashGain('ON FOOT · F GETS BACK IN');
   }
 
   // Back into the seat, from close enough beside the car. The car drives on from
@@ -2820,6 +2821,7 @@ export class GameScene extends Phaser.Scene {
     this.parkedGroup.clear(true, true);
     this.parked = null;
     this.onFoot = false;
+    this.flashGain('BACK IN THE CAR');
     // The officers that were after the figure are left standing, and the police
     // come after the car again.
     this.clearOfficers();
@@ -3267,6 +3269,10 @@ export class GameScene extends Phaser.Scene {
   updateNearMiss() {
     if (this.state !== STATE.PLAYING || this.hidden || this.onFoot || this.inFar) return;
     if (this.boosting) return;
+    // A pass is only a miss at speed: standing still while traffic flows by
+    // earns nothing, so the corners cannot be farmed from a parking spot.
+    const v = this.player.body.velocity;
+    if (Math.hypot(v.x, v.y) < 140) return;
     const p = this.player;
     this.traffic.getChildren().forEach((car) => {
       const d = Phaser.Math.Distance.Between(car.x, car.y, p.x, p.y);
@@ -5199,7 +5205,7 @@ export class GameScene extends Phaser.Scene {
   // The record as it stands, or a note that there is none to beat yet.
   bestLine() {
     if (this.best.cash === 0 && this.best.time === 0) return 'No record yet';
-    return `Best $${this.best.cash} · ${formatTime(this.best.time)}`;
+    return `ALL-TIME BEST $${this.best.cash} · ${formatTime(this.best.time)}`;
   }
 
   // ---- The day's challenge ------------------------------------------------
@@ -5231,7 +5237,7 @@ export class GameScene extends Phaser.Scene {
   paintChallenge() {
     if (!this.challenge || !this.challengeText) return;
     const w = this.scale.gameSize.width;
-    const y = Math.min(this.viewH / 2 + 104, this.viewH - 96);
+    const y = Math.min(this.viewH / 2 + 92, this.viewH - 110);
     this.challengeText
       .setText(this.challenge.text)
       .setPosition(w / 2 + 12, y)
@@ -5305,7 +5311,7 @@ export class GameScene extends Phaser.Scene {
     else if (beat.time) mark = 'New best time! ';
 
     return {
-      text: `${mark}Best $${this.best.cash} · ${formatTime(this.best.time)}`,
+      text: `${mark}ALL-TIME BEST $${this.best.cash} · ${formatTime(this.best.time)}`,
       isNew: beat.cash || beat.time,
       marks: {
         combo: beat.combo,
@@ -5652,8 +5658,8 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({
       targets: this.radioText,
       alpha: 0,
-      delay: 900,
-      duration: 1400,
+      delay: 2200,
+      duration: 1200,
       onComplete: () => this.radioText.setVisible(false)
     });
   }
@@ -6193,9 +6199,9 @@ export class GameScene extends Phaser.Scene {
     const rows = [
       { icon: 'flame', label: 'Best combo' },
       { icon: 'zap', label: 'Fastest combo' },
-      { icon: 'user', label: 'Fares' },
+      { icon: 'user', label: 'Taxi fares' },
       { icon: 'car', label: 'Cars taken' },
-      { icon: 'siren', label: 'Police rammed' }
+      { icon: 'siren', label: 'Police cars rammed' }
     ];
     this.sumRows = rows.map((row) => ({
       icon: this.add
@@ -6961,6 +6967,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   updateHud() {
+    // The numbers live only once the night has started: the start screen keeps
+    // its own words and the plate behind them stays quiet until then.
+    const hudOn = this.state !== STATE.READY;
+    this.hudGfx.setVisible(hudOn);
+    this.boostGfx.setVisible(hudOn);
+    this.damageGfx.setVisible(hudOn);
+    this.heatGfx.setVisible(hudOn);
+    [this.cashText, this.cashIcon, this.comboText, this.debtLabel, this.debtText, this.healthLabel, this.heatLabel, this.healthNum, this.heatNum].forEach(
+      (o) => o.setVisible(hudOn)
+    );
+    if (!hudOn) return;
+
     const cashLabel = `$${this.cash}`;
     if (this.cashText.text !== cashLabel) this.cashText.setText(cashLabel);
     this.cashIcon.setPosition(this.cashText.x + this.cashText.width + 9, HUD_TOP + 16);
@@ -7251,7 +7269,7 @@ export class GameScene extends Phaser.Scene {
 
     const kicker = job.stage === 'run' ? 'DELIVER' : 'PICK UP';
     const line =
-      job.stage === 'run' ? `$${job.pay} OFF WHAT YOU OWE` : 'PAPER BAG, ON THE CORNER';
+      job.stage === 'run' ? `$${job.pay} OFF WHAT YOU OWE` : 'PAPER BAG · DRIVE ONTO THE GOLD RING';
     if (this.promptKicker.text !== kicker) this.promptKicker.setText(kicker);
     if (this.promptLine.text !== line) this.promptLine.setText(line);
 
