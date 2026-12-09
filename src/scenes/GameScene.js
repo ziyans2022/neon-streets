@@ -579,9 +579,7 @@ export class GameScene extends Phaser.Scene {
     this.setOverlay(
       'Neon Streets',
       this.touchUi ? 'Tap to start' : 'Press Space to start',
-      this.touchUi
-        ? 'Stick to drive · big button boost, fire on foot · horn clears walkers · door walks'
-        : 'WASD drive · SPACE handbrake · SHIFT boost · E swap · F get out · Q fire on foot · P pause · M mute',
+      '',
       { text: this.bestLine(), isNew: false }
     );
 
@@ -4058,6 +4056,21 @@ export class GameScene extends Phaser.Scene {
       ease: 'Sine.inOut'
     });
 
+    // The beacon: a slim column of light over the bag, seen from across the
+    // city, so the job is a landmark and not a rumour.
+    const beam = this.add
+      .rectangle(at.x, at.y - 34, 10, 88, 0xffd23f, 0.22)
+      .setOrigin(0.5, 1)
+      .setDepth(5);
+    this.tweens.add({
+      targets: beam,
+      alpha: 0.08,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.inOut'
+    });
+
     // The job says its own name over the corner, so the target is read on the
     // street and not only in the corner prompt.
     const label = this.add
@@ -4070,7 +4083,7 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(21);
 
-    this.job = { stage: 'sal', at, bag, ring, label, drop: null, dropMarker: null, pay: this.jobPay };
+    this.job = { stage: 'sal', at, bag, ring, beam, label, drop: null, dropMarker: null, pay: this.jobPay };
   }
 
   // The bag is in the car: the drop-off is marked across the city, and the map
@@ -4078,12 +4091,14 @@ export class GameScene extends Phaser.Scene {
   takeJob() {
     const job = this.job;
     job.stage = 'run';
-    this.tweens.killTweensOf([job.bag, job.ring]);
+    this.tweens.killTweensOf([job.bag, job.ring, job.beam]);
     job.bag.destroy();
     job.ring.destroy();
+    job.beam.destroy();
     job.label.destroy();
     job.bag = null;
     job.ring = null;
+    job.beam = null;
     job.label = null;
 
     job.drop = this.randomRoadPoint(job.at, Phaser.Math.Between(SAL_AWAY[0], SAL_AWAY[1]));
@@ -4096,6 +4111,19 @@ export class GameScene extends Phaser.Scene {
       scale: 1.25,
       alpha: 0.5,
       duration: 650,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.inOut'
+    });
+    // The drop carries its own beacon, so the hand-over is a landmark too.
+    job.beam = this.add
+      .rectangle(job.drop.x, job.drop.y - 34, 10, 88, 0xffd23f, 0.22)
+      .setOrigin(0.5, 1)
+      .setDepth(5);
+    this.tweens.add({
+      targets: job.beam,
+      alpha: 0.08,
+      duration: 900,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.inOut'
@@ -4120,8 +4148,12 @@ export class GameScene extends Phaser.Scene {
   // the pavement at the corner. Each job pays more than the one before it.
   deliverJob() {
     const job = this.job;
-    this.tweens.killTweensOf(job.dropMarker);
+    this.tweens.killTweensOf([job.dropMarker, job.beam]);
     job.dropMarker.destroy();
+    if (job.beam) {
+      job.beam.destroy();
+      job.beam = null;
+    }
     if (job.label) {
       job.label.destroy();
       job.label = null;
@@ -4253,11 +4285,26 @@ export class GameScene extends Phaser.Scene {
       ease: 'Sine.inOut'
     });
 
+    // A beacon over the ready bag, the same landmark the Sal jobs carry.
+    const beam = this.add
+      .rectangle(at.x, at.y - 36, 10, 88, 0xff8c3a, 0.2)
+      .setOrigin(0.5, 1)
+      .setDepth(5);
+    this.tweens.add({
+      targets: beam,
+      alpha: 0.07,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.inOut'
+    });
+
     this.delivery = {
       stage: 'waiting', // waiting | stolen (the scooter has it) | carrying
       at,
       bag,
       ring,
+      beam,
       drop: null,
       dropMarker: null,
       dueAt: 0
@@ -4286,11 +4333,13 @@ export class GameScene extends Phaser.Scene {
   takeDelivery() {
     const job = this.delivery;
     job.stage = 'carrying';
-    this.tweens.killTweensOf([job.bag, job.ring]);
+    this.tweens.killTweensOf([job.bag, job.ring, job.beam]);
     job.bag.destroy();
     job.ring.destroy();
+    job.beam.destroy();
     job.bag = null;
     job.ring = null;
+    job.beam = null;
 
     job.drop = this.randomRoadPoint(job.at, DELIVERY_AWAY);
     job.dueAt = this.elapsed + DELIVERY_MS;
@@ -4304,6 +4353,18 @@ export class GameScene extends Phaser.Scene {
       scale: 1.25,
       alpha: 0.5,
       duration: 650,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.inOut'
+    });
+    job.beam = this.add
+      .rectangle(job.drop.x, job.drop.y - 34, 10, 88, 0xff8c3a, 0.2)
+      .setOrigin(0.5, 1)
+      .setDepth(5);
+    this.tweens.add({
+      targets: job.beam,
+      alpha: 0.07,
+      duration: 900,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.inOut'
@@ -4325,8 +4386,12 @@ export class GameScene extends Phaser.Scene {
     if (this.courier && !this.courier.beaten) earned += DELIVERY_BONUS;
     this.pay(earned);
 
-    this.tweens.killTweensOf(job.dropMarker);
+    this.tweens.killTweensOf([job.dropMarker, job.beam]);
     job.dropMarker.destroy();
+    if (job.beam) {
+      job.beam.destroy();
+      job.beam = null;
+    }
     haptic('tick');
     playCash();
 
@@ -4491,9 +4556,10 @@ export class GameScene extends Phaser.Scene {
     const job = this.delivery;
     const c = this.courier;
 
-    this.tweens.killTweensOf([job.bag, job.ring]);
+    this.tweens.killTweensOf([job.bag, job.ring, job.beam]);
     job.bag.setVisible(false);
     job.ring.setVisible(false);
+    if (job.beam) job.beam.setVisible(false);
 
     c.bag = true;
     c.bagUntil = this.elapsed + COURIER_CARRY_MS;
@@ -4511,6 +4577,17 @@ export class GameScene extends Phaser.Scene {
     job.stage = 'waiting';
     job.bag.setVisible(true);
     job.ring.setVisible(true);
+    if (job.beam) {
+      job.beam.setVisible(true);
+      this.tweens.add({
+        targets: job.beam,
+        alpha: 0.07,
+        duration: 900,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.inOut'
+      });
+    }
     this.tweens.add({
       targets: job.ring,
       scale: 1.3,
@@ -4538,6 +4615,10 @@ export class GameScene extends Phaser.Scene {
 
     job.bag.destroy();
     job.ring.destroy();
+    if (job.beam) {
+      job.beam.destroy();
+      job.beam = null;
+    }
     job.bag = null;
     job.ring = null;
     this.spawnDelivery();
@@ -5382,7 +5463,9 @@ export class GameScene extends Phaser.Scene {
       this.setOverlay(
         'Paused',
         this.touchUi ? 'Tap to resume' : 'Press P or Space to resume',
-        ''
+        this.touchUi
+          ? 'Stick drives · buttons: boost, fire on foot, horn, door, swap'
+          : 'WASD drive · SPACE handbrake · SHIFT boost · E swap · F get out · Q fire on foot · N radio · M mute · R restart'
       );
     } else if (this.state === STATE.PAUSED) {
       this.resume();
@@ -6883,7 +6966,9 @@ export class GameScene extends Phaser.Scene {
     // What a run is for belongs to the start screen only, and so does the book
     // and the day's challenge with its checkbox.
     const startScreen = title === 'Neon Streets';
-    this.goalText.setVisible(startScreen);
+    // The start screen keeps its words down: title, start hint, best and the
+    // day's challenge. The rules live on the street, and the keys live on pause.
+    this.goalText.setVisible(false);
     this.bookIcon.setVisible(startScreen);
     this.challengeGfx.setVisible(startScreen);
     this.challengeText.setVisible(startScreen);
@@ -7072,7 +7157,7 @@ export class GameScene extends Phaser.Scene {
     this.drawMirror();
 
     // The line that says what a run is for is only on the start screen.
-    this.goalText.setVisible(this.state === STATE.READY);
+    this.goalText.setVisible(false);
 
     if (this.carRowState !== this.state) this.paintCarRow();
   }
@@ -7309,9 +7394,9 @@ export class GameScene extends Phaser.Scene {
     this.promptLine.setVisible(show);
     if (!show) return;
 
-    const kicker = job.stage === 'run' ? 'DELIVER' : 'PICK UP';
+    const kicker = job.stage === 'run' ? 'DELIVER' : "SAL'S BAG";
     const line =
-      job.stage === 'run' ? `$${job.pay} OFF WHAT YOU OWE` : 'PAPER BAG · DRIVE ONTO THE GOLD RING';
+      job.stage === 'run' ? `$${job.pay} OFF WHAT YOU OWE` : 'DRIVE ONTO THE GOLD RING';
     if (this.promptKicker.text !== kicker) this.promptKicker.setText(kicker);
     if (this.promptLine.text !== line) this.promptLine.setText(line);
 
