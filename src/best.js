@@ -179,3 +179,60 @@ export function saveRuns(runs) {
     // The list just will not outlive this session.
   }
 }
+
+
+// ---- The day's challenge -------------------------------------------------
+
+const CHALLENGE_KEY = 'neon-streets-challenge';
+
+/// The one challenge for a given day, worked out from the date alone: the same
+/// day reads the same challenge on every device and after every reload, and
+/// midnight brings the next one. Half the days ask for a cash target, which any
+/// car can meet; the rest ask for a time survived in one named car.
+export function dailyChallenge(dateKey, carNames) {
+  let h = 2166136261;
+  for (let i = 0; i < dateKey.length; i += 1) {
+    h ^= dateKey.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const kind = h % 2 === 0 ? 'cash' : 'time';
+  if (kind === 'cash') {
+    const amount = [1000, 1500, 2000, 2500][(h >>> 3) % 4];
+    return { kind, amount, text: `Today · take $${amount} in one run` };
+  }
+  const seconds = [60, 90, 120][(h >>> 3) % 3];
+  const carIndex = (h >>> 6) % Math.max(1, carNames.length);
+  return {
+    kind,
+    seconds,
+    carIndex,
+    text: `Today · survive ${seconds}s in the ${carNames[carIndex]}`
+  };
+}
+
+/// Whether today's challenge has been met, kept with the date it was met on:
+/// a tick from yesterday reads as unmet the moment the day turns.
+export function loadChallenge() {
+  try {
+    const raw = localStorage.getItem(CHALLENGE_KEY);
+    if (!raw) return { date: '', met: false };
+    const saved = JSON.parse(raw);
+    return {
+      date: typeof saved.date === 'string' ? saved.date : '',
+      met: Boolean(saved.met)
+    };
+  } catch (err) {
+    return { date: '', met: false };
+  }
+}
+
+export function saveChallenge(saved) {
+  try {
+    localStorage.setItem(
+      CHALLENGE_KEY,
+      JSON.stringify({ date: saved.date, met: Boolean(saved.met) })
+    );
+  } catch (err) {
+    // The tick just will not outlive this session.
+  }
+}

@@ -5,7 +5,7 @@
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
 import { makeTextures, PALETTE, PED_VARIANTS, TRAFFIC_TINTS } from '../textures.js';
-import { loadBest, saveBest, loadCarChoice, saveCarChoice, loadStation, saveStation, loadPaints, savePaints, loadRuns, saveRuns, loadReduceMotion, saveReduceMotion } from '../best.js';
+import { loadBest, saveBest, loadCarChoice, saveCarChoice, loadStation, saveStation, loadPaints, savePaints, loadRuns, saveRuns, loadReduceMotion, saveReduceMotion, dailyChallenge, loadChallenge, saveChallenge } from '../best.js';
 import { RunFlow, STATE } from '../fsm.js';
 import {
   initAudio,
@@ -106,10 +106,11 @@ const GARAGE_HIDE_MS = 3000; // how long the car stays out of sight
 const GARAGE_COOLDOWN_MS = 6000; // how long a door stays shut after it opens
 const BANK_PAY = 2500; // what the vault pays into the takings
 const BANK_HOLD_MS = 6000; // the car has to stand still beside the door this long
-const BANK_RANGE = 80; // how close to the door the car has to be
-const BANK_SLOW = 40; // and how near a stop it has to be
-const BANK_RING = 32; // the ring drawn on the road at the door
-const BANK_SHOW = 320; // the ring appears once the car is this near
+const BANK_RANGE = 150; // how close to the door the car has to be
+const BANK_SETTLE_MS = 250; // a car that has eased off this long is counted as stopped
+const BANK_DRIVE_OFF = 120; // a car moving faster than this has driven off and loses the hold
+const BANK_RING = 40; // the ring drawn on the road at the door
+const BANK_SHOW = 360; // the ring appears once the car is this near
 const SPRAY_COST = 500; // what a respray takes off the takings
 const SPRAY_SHUT_MS = 20000; // how long the shop stays shut afterwards
 const SPRAY_RANGE = 80; // how close to the door the car has to be
@@ -119,6 +120,7 @@ const DAMAGE_ROADBLOCK = 0.2; // and driving into a roadblock
 const DAMAGE_SPIKE = 0.15; // and running over a strip of spikes
 const DAMAGE_SMOKE = 0.35; // below this the bonnet smokes
 const GARAGE_REPAIR = 0.5; // what a visit to a garage puts right
+const BAY_REPAIR_MS = 4000; // how long the home bay takes to put the car's damage right
 const SCAN_HOLD_MS = 3000; // how long a line from the police scanner stays up
 const TRAFFIC_CARS = 30; // the whole fleet is out on the roads from the start
 const TRAFFIC_SPEED = 130;
@@ -545,6 +547,15 @@ export class GameScene extends Phaser.Scene {
     const saved = loadCarChoice();
     this.chooseCar(saved >= 0 && saved < CARS.length ? saved : STOCK_CAR, false);
 
+    // The day's one challenge: worked out from the date, ticked when a run
+    // meets it, and next to it the tick kept from earlier today, if there was
+    // one. A tick from any other day reads as no tick at all.
+    this.dayCheckAt = 0;
+    this.today = this.todayKey();
+    this.challenge = dailyChallenge(this.today, CARS.map((car) => car.name));
+    const challengeSaved = loadChallenge();
+    this.challengeMet = challengeSaved.date === this.today && Boolean(challengeSaved.met);
+
     // RESIZE mode: the canvas follows the panel, so the layout follows it too.
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => {
@@ -591,6 +602,7 @@ export class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     this.clock += delta;
+    this.checkDay();
     this.handleKeys();
     this.checkHolds();
     if (this.state === STATE.PLAYING) {
@@ -1047,16 +1059,59 @@ export class GameScene extends Phaser.Scene {
     };
     this.homeOpen = false;
     this.homeReadyAt = 0;
+    // The repair bay: a wrench and a small bar over the bay while the car is in
+    // it and its damage is being put right.
+    this.bayGfx = this.add.graphics().setDepth(19).setVisible(false);
+    this.bayWrench = this.add
+      .image(cx, y0 + BLOCK / 2, 'icon-wrench')
+      .setDisplaySize(18, 18)
+      .setTint(0x00e5ff)
+      .setDepth(20)
+      .setVisible(false);
   }
 
   // In through the mouth and the doors come down; back out and they go up again.
-  checkHomeGarage() {
+  // While the car sits in the bay with its doors down, its damage is put right
+  // over a few seconds, and the wrench and bar show the work going on.
+  checkHomeGarage(delta = 0) {
     const bay = this.homeBay;
     if (!bay) return;
     const p = this.player;
     const inside = p.x > bay.x0 && p.x < bay.x1 && p.y > bay.y0 && p.y < bay.y1;
     if (inside && !this.homeOpen) this.openHomeGarage();
     else if (!inside && this.homeOpen) this.closeHomeGarage();
+    this.repairInBay(inside, delta);
+  }
+
+  // The car's damage is mended at the rate that fills the whole bay in the set
+  // time, and only while the car stays in the bay and is not already whole.
+  repairInBay(inside, delta) {
+    const g = this.bayGfx;
+    const on = inside && this.damage < 1 && this.state === STATE.PLAYING && !this.hidden;
+    if (!on) {
+      if (this.bayWrench) this.bayWrench.setVisible(false);
+      if (g) g.clear().setVisible(false);
+      return;
+    }
+    this.damage = Math.min(1, this.damage + (delta / BAY_REPAIR_MS));
+    this.drawBayRepair();
+  }
+
+  // A small bar over the bay, filling with the damage put right, and the wrench
+  // beside it.
+  drawBayRepair() {
+    const g = this.bayGfx;
+    const bay = this.homeBay;
+    if (!g || !bay) return;
+    const w = 56;
+    const x = (bay.x0 + bay.x1) / 2 - w / 2;
+    const y = bay.y0 + 4;
+    g.clear().setVisible(true);
+    g.fillStyle(PALETTE.road, 0.9);
+    g.fillRoundedRect(x, y, w, 6, 3);
+    g.fillStyle(0x00e5ff, 1);
+    g.fillRoundedRect(x, y, Math.max(6, w * this.damage), 6, 3);
+    this.bayWrench.setPosition(x - 12, y + 3).setVisible(true);
   }
 
   openHomeGarage() {
@@ -1268,7 +1323,7 @@ export class GameScene extends Phaser.Scene {
       this.checkGarages();
       this.checkSprayShop();
       this.checkTunnel();
-      this.checkHomeGarage();
+      this.checkHomeGarage(delta);
     }
 
     this.updateSkids(dt);
@@ -4539,6 +4594,18 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.bankGfx = this.add.graphics().setDepth(6);
+    // One line of text the bank being worked speaks through: the seconds left
+    // while it fills, or what the door is waiting for while it does not.
+    this.bankHint = this.add
+      .text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: '16px',
+        fontStyle: '700',
+        color: '#ffd23f'
+      })
+      .setOrigin(0.5)
+      .setDepth(21)
+      .setAlpha(0);
     this.bank = this.addBank(spot.x0, spot.y0, BLOCK, spot.side);
     this.banks = [this.bank];
   }
@@ -4639,10 +4706,29 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // The hold only needs the car to settle by the door: anything short of
+    // driving off counts as standing there, so a car easing to a stop — or one
+    // creeping on a thumb that never quite leaves the stick — is still working
+    // the vault. Only a car genuinely driven away loses it.
     const v = p.body.velocity;
-    if (this.onFoot || near > BANK_RANGE || Math.hypot(v.x, v.y) >= BANK_SLOW) {
+    const speed = Math.hypot(v.x, v.y);
+    if (this.onFoot || near > BANK_RANGE) {
       bank.holding = false;
       bank.holdMs = 0;
+      bank.stillMs = 0;
+      if (this.bankHint) this.bankHint.setAlpha(0);
+      return;
+    }
+    if (speed >= BANK_DRIVE_OFF) {
+      bank.holding = false;
+      bank.holdMs = 0;
+      bank.stillMs = 0;
+      this.showBankHint(at, 'STOP AT THE DOOR', '#9aa0ad');
+      return;
+    }
+    bank.stillMs = (bank.stillMs || 0) + dt * 1000;
+    if (bank.stillMs < BANK_SETTLE_MS) {
+      this.showBankHint(at, 'STOP AT THE DOOR', '#9aa0ad');
       return;
     }
 
@@ -4663,7 +4749,21 @@ export class GameScene extends Phaser.Scene {
     g.arc(at.x, at.y, BANK_RING, -Math.PI / 2, -Math.PI / 2 + t * Math.PI * 2);
     g.strokePath();
 
+    // The seconds left, right by the ring, so the wait is never silent.
+    this.showBankHint(
+      at,
+      String(Math.max(1, Math.ceil((BANK_HOLD_MS - bank.holdMs) / 1000))),
+      '#ffd23f'
+    );
+
     if (bank.holdMs >= BANK_HOLD_MS) this.takeBank(bank);
+  }
+
+  // One shared line of text by the ring, telling the driver what the door wants.
+  showBankHint(at, text, color) {
+    const hint = this.bankHint;
+    if (!hint) return;
+    hint.setText(text).setPosition(at.x, at.y - BANK_RING - 18).setColor(color).setAlpha(1);
   }
 
   // The alarm: the stars go to the top and the cars come out to match them, with
@@ -4685,7 +4785,27 @@ export class GameScene extends Phaser.Scene {
     bank.holding = false;
     bank.holdMs = 0;
     this.bankGfx.clear();
+    if (this.bankHint) this.bankHint.setAlpha(0);
     this.pay(BANK_PAY);
+
+    // The take, spelt out at the door so it is seen arriving.
+    const take = this.add
+      .text(bank.at.x, bank.at.y - 46, '+$' + BANK_PAY, {
+        fontFamily: FONT,
+        fontSize: '22px',
+        fontStyle: '700',
+        color: '#ffd23f'
+      })
+      .setOrigin(0.5)
+      .setDepth(22);
+    this.tweens.add({
+      targets: take,
+      y: take.y - 46,
+      alpha: 0,
+      duration: 1500,
+      ease: 'Cubic.out',
+      onComplete: () => take.destroy()
+    });
 
     bank.label.setText('CLEARED').setColor('#9aa0ad');
     bank.sign.setAlpha(0.35);
@@ -4903,6 +5023,9 @@ export class GameScene extends Phaser.Scene {
     this.runs = this.runs.slice(0, RUNS_KEPT);
     saveRuns(this.runs);
 
+    // The run is over, so the day's challenge gets its answer.
+    this.settleChallenge();
+
     const record = this.recordRun();
     this.setSummary(title, note, record);
     if (record.isNew) this.showRecordToast();
@@ -4912,6 +5035,73 @@ export class GameScene extends Phaser.Scene {
   bestLine() {
     if (this.best.cash === 0 && this.best.time === 0) return 'No record yet';
     return `Best $${this.best.cash} · ${formatTime(this.best.time)}`;
+  }
+
+  // ---- The day's challenge ------------------------------------------------
+
+  // The date as a key, local to the device: midnight here is what turns the
+  // challenge over, wherever in the world the phone is.
+  todayKey() {
+    const day = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  }
+
+  // The day turning over while the game sits open brings the next challenge,
+  // checked lightly every few seconds rather than every frame.
+  checkDay() {
+    if (this.clock - (this.dayCheckAt || 0) < 4000) return;
+    this.dayCheckAt = this.clock;
+    const key = this.todayKey();
+    if (key === this.today) return;
+    this.today = key;
+    const saved = loadChallenge();
+    this.challengeMet = saved.date === key && Boolean(saved.met);
+    this.challenge = dailyChallenge(key, CARS.map((car) => car.name));
+    this.paintChallenge();
+  }
+
+  // The challenge, one line with its checkbox to the left of it, sitting
+  // between the record line and the three car cards on the start screen.
+  paintChallenge() {
+    if (!this.challenge || !this.challengeText) return;
+    const w = this.scale.gameSize.width;
+    const y = this.viewH / 2 + 104;
+    this.challengeText
+      .setText(this.challenge.text)
+      .setPosition(w / 2 + 12, y)
+      .setColor(this.challengeMet ? '#ffd23f' : '#9aa0ad');
+
+    const g = this.challengeGfx;
+    g.clear();
+    const box = 15;
+    const bx = w / 2 + 12 - this.challengeText.width / 2 - 8 - box;
+    const by = y - box / 2;
+    if (this.challengeMet) {
+      g.fillStyle(0xffd23f, 0.95);
+      g.fillRoundedRect(bx, by, box, box, 4);
+      g.lineStyle(2, 0x151a26, 1);
+      g.lineBetween(bx + 3.5, by + box * 0.55, bx + box * 0.4, by + box - 4);
+      g.lineBetween(bx + box * 0.4, by + box - 4, bx + box - 3.5, by + 3.5);
+    } else {
+      g.lineStyle(1.5, 0x9aa0ad, 0.9);
+      g.strokeRoundedRect(bx, by, box, box, 4);
+    }
+  }
+
+  // A run that is over gets its answer: the takings answer a cash target, and
+  // a time target asks for the run to have set out in the car it names. One
+  // tick a day, kept with the date, and the next challenge waits until midnight.
+  settleChallenge() {
+    const ch = this.challenge;
+    if (!ch || this.challengeMet) return;
+    const won =
+      ch.kind === 'cash'
+        ? this.cash >= ch.amount
+        : this.elapsed >= ch.seconds * 1000 && this.runCarIndex === ch.carIndex;
+    if (!won) return;
+    this.challengeMet = true;
+    saveChallenge({ date: this.today, met: true });
   }
 
   // Folds this run into the record and says whether it set one, so the end card
@@ -4969,6 +5159,8 @@ export class GameScene extends Phaser.Scene {
     this.hideRecordToast();
     this.drawControls();
     startTune();
+    // The car a run sets out in is the one a named-car challenge is judged on.
+    this.runCarIndex = this.carIndex;
   }
 
   // Playing ⇄ Paused, and nothing else: a tap or key on the start screen or the
@@ -5645,6 +5837,16 @@ export class GameScene extends Phaser.Scene {
 
     const recordStyle = { fontFamily: FONT, fontSize: '15px', fontStyle: '600', color: '#9aa0ad' };
     this.recordText = this.add.text(0, 0, '', recordStyle).setOrigin(0.5).setScrollFactor(0).setDepth(100).setVisible(false);
+
+    // The day's challenge on the start screen: one line with its checkbox to
+    // the left of it, the box filled gold with a tick once the day has been met.
+    this.challengeGfx = this.add.graphics().setScrollFactor(0).setDepth(100).setVisible(false);
+    this.challengeText = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '14px', fontStyle: '600', color: '#9aa0ad' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(100)
+      .setVisible(false);
 
     // The motion setting is written on the pause screen only, in a pill that
     // reads as a button.
@@ -6385,6 +6587,7 @@ export class GameScene extends Phaser.Scene {
     this.detailText.setPosition(w / 2, this.viewH / 2 + 42);
     this.recordText.setPosition(w / 2, this.viewH / 2 + 70);
     this.placeBook();
+    if (this.challengeText.visible) this.paintChallenge();
     this.placeToast();
     this.paintMotion();
 
@@ -6422,9 +6625,14 @@ export class GameScene extends Phaser.Scene {
       .setText(record ? record.text : '')
       .setColor(record && record.isNew ? '#7cff6b' : '#9aa0ad')
       .setVisible(Boolean(record));
-    // What a run is for belongs to the start screen only, and so does the book.
-    this.goalText.setVisible(title === 'Neon Streets');
-    this.bookIcon.setVisible(title === 'Neon Streets');
+    // What a run is for belongs to the start screen only, and so does the book
+    // and the day's challenge with its checkbox.
+    const startScreen = title === 'Neon Streets';
+    this.goalText.setVisible(startScreen);
+    this.bookIcon.setVisible(startScreen);
+    this.challengeGfx.setVisible(startScreen);
+    this.challengeText.setVisible(startScreen);
+    if (startScreen) this.paintChallenge();
     this.placeBook();
     // The restart line and the motion setting belong to the pause screen alone.
     const paused = title === 'Paused';
@@ -6442,6 +6650,8 @@ export class GameScene extends Phaser.Scene {
     this.detailText.setVisible(false);
     this.recordText.setVisible(false);
     this.goalText.setVisible(false);
+    this.challengeGfx.setVisible(false);
+    this.challengeText.setVisible(false);
     this.restartText.setVisible(false);
     this.motionText.setVisible(false);
     this.motionGfx.setVisible(false);
@@ -6958,6 +7168,41 @@ export class GameScene extends Phaser.Scene {
         const hb = this.homeBay;
         garageDot((hb.x0 + hb.x1) / 2, hb.y1, 5.6, true);
       }
+    }
+
+    // The key places of the run, each with its own mark, in the city the car is
+    // in: Sal's corner as a gold ring, the bank as a gold square, the spray shop
+    // as a magenta square and the tunnel mouth as a cyan bar.
+    const place = (x, y, draw) => {
+      const mx = m.x + (x - ox) * k;
+      const my = m.y + y * k;
+      if (mx < m.x || mx > m.x + m.size || my < m.y || my > m.y + m.size) return;
+      draw(mx, my);
+    };
+    if (this.salDoor) {
+      place(this.salDoor.x, this.salDoor.y, (mx, my) => {
+        g.lineStyle(1.6, 0xffb43c, 0.95);
+        g.strokeCircle(mx, my, 3.8);
+      });
+    }
+    (far ? (this.banks || []).slice(1) : (this.banks || []).slice(0, 1)).forEach((bank) => {
+      place(bank.at.x, bank.at.y, (mx, my) => {
+        g.fillStyle(0xffd23f, bank.done ? 0.35 : 0.95);
+        g.fillRect(mx - 3, my - 3, 6, 6);
+      });
+    });
+    (far ? (this.sprays || []).slice(1) : (this.sprays || []).slice(0, 1)).forEach((shop) => {
+      place(shop.at.x, shop.at.y, (mx, my) => {
+        g.fillStyle(0xff2e88, shop.open ? 0.95 : 0.35);
+        g.fillRect(mx - 3, my - 3, 6, 6);
+      });
+    });
+    const mouth = far ? this.tunnelFar : this.tunnelHome;
+    if (mouth) {
+      place(mouth.x, mouth.y, (mx, my) => {
+        g.fillStyle(0x00e5ff, 0.9);
+        g.fillRect(mx - 1.5, my - 6, 3, 12);
+      });
     }
 
     // The spare wheel, as a small grey ring, for as long as it is on the street.

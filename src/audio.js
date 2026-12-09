@@ -14,84 +14,102 @@ let tune = null;
 
 const MASTER_GAIN = 0.5;
 
-// Three stations, each a loop of its own: a slow calm one, the chase tune the
-// game has always had, and a harder one for when the police are close. A station
-// is four chords, one to a bar, over a soft bass pulse with a sparse melody
-// above it. Nothing here is a raw square wave, and every voice is filtered and
-// takes its time to rise: that is what keeps a synth from buzzing. Bass sits
-// around A2 rather than A1, because a phone's speaker cannot reproduce a 55 Hz
-// note and only turns it into mud.
+// The score is written as patterns now, not as a chord loop with a pulse
+// underneath: each station carries its own bass pattern (a walk or a trot, per
+// step), its own clop of hoofbeats over the top of that, and its own melody,
+// the game's main theme — eight bars in A minor, call and answer, whistle
+// first. The three stations play the same theme at three temperatures: a slow
+// ride, the chase, and a gallop with a plucked riff instead of the whistle.
+// Nothing here is a raw square wave, and every voice is filtered and takes its
+// time to rise: that is what keeps a synth from buzzing. Bass sits around A2
+// rather than A1, because a phone's speaker cannot reproduce a 55 Hz note and
+// only turns it into mud.
+
+// The main theme, eight bars: Am G Am E | Am G F E, a bare fifth to each bar,
+// and a whistle that answers itself on the way back down.
+const THEME_ROOTS = [110.0, 98.0, 110.0, 82.41, 110.0, 98.0, 87.31, 82.41];
+const FIFTH_A = [164.81, 220.0, 329.63]; // E3 A3 E4
+const FIFTH_G = [146.83, 196.0, 293.66]; // D3 G3 D4
+const FIFTH_F = [130.81, 174.61, 261.63]; // C3 F3 C4
+const FIFTH_E = [123.47, 164.81, 246.94]; // B2 E3 B3
+const THEME_CHORDS = [FIFTH_A, FIFTH_G, FIFTH_A, FIFTH_E, FIFTH_A, FIFTH_G, FIFTH_F, FIFTH_E];
+const THEME_MELODY = [
+  659.25, 0, 0, 0,        // E5, held — the call
+  0, 0, 0, 587.33,        // D5, off the beat
+  523.25, 0, 0, 0,        // C5, held
+  0, 0, 0, 440.0,         // A4, the answer
+  659.25, 0, 0, 0,        // the call again, a step higher
+  0, 0, 783.99, 0,        // G5
+  880.0, 0, 0, 0,         // A5, held
+  0, 0, 659.25, 0         // and down to E5 to start over
+];
+
 const STATIONS = [
   {
-    name: 'Night Drive', // calm: slow, soft, and nothing sharp in it
-    bpm: 72,
-    perStar: 6,
+    name: 'Open Range', // calm: the theme at a walk, almost no hoofbeats
+    bpm: 66,
+    bars: 8,
+    perStar: 5,
     bass: 'triangle',
-    bassCutoff: 380,
-    bassGain: 0.095,
-    padGain: 0.03,
+    bassCutoff: 420,
+    bassGain: 0.09,
+    padGain: 0.028,
     melodyType: 'sine',
-    melodyCutoff: 1700,
-    melodyGain: 0.05,
-    ticks: false,
-    roots: [130.81, 110.0, 98.0, 116.54], // C3, A2, G2, Bb2
-    chords: [
-      [261.63, 329.63, 392.0], // C:  C4 E4 G4
-      [220.0, 261.63, 329.63], // Am: A3 C4 E4
-      [196.0, 246.94, 293.66], // G:  G3 B3 D4
-      [233.08, 293.66, 349.23] // Bb: Bb3 D4 F4
-    ],
-    melody: [0, 523.25, 0, 0, 0, 440.0, 0, 0, 0, 392.0, 0, 0, 0, 349.23, 0, 0]
+    melodyCutoff: 3000,
+    melodyGain: 0.055,
+    scoop: true, // the whistle slides up into each note
+    roots: THEME_ROOTS,
+    chords: THEME_CHORDS,
+    melody: THEME_MELODY,
+    bassPat: [1, 0, 0, 0], // one step on the ground to the bar
+    clop: [0, 0, 0.35, 0] // a hoof, far off
   },
   {
-    name: 'Neon Chase', // the chase the game always had: Am, F, C, G
+    name: 'High Noon', // the main theme: a trotting bass and hoofbeats under it
     bpm: 92,
+    bars: 8,
     perStar: 12,
     bass: 'triangle',
     bassCutoff: 520,
     bassGain: 0.1,
-    padGain: 0.031,
+    padGain: 0.03,
     melodyType: 'sine',
-    melodyCutoff: 2400,
-    melodyGain: 0.05,
-    ticks: true,
-    roots: [110.0, 87.31, 130.81, 98.0], // A2, F2, C3, G2
-    chords: [
-      [220.0, 261.63, 329.63], // Am: A3 C4 E4
-      [174.61, 220.0, 261.63], // F:  F3 A3 C4
-      [261.63, 329.63, 392.0], // C:  C4 E4 G4
-      [196.0, 246.94, 293.66] // G:  G3 B3 D4
-    ],
-    melody: [0, 0, 0, 440.0, 0, 0, 0, 523.25, 0, 0, 0, 659.25, 0, 0, 0, 587.33]
+    melodyCutoff: 3200,
+    melodyGain: 0.055,
+    scoop: true,
+    roots: THEME_ROOTS,
+    chords: THEME_CHORDS,
+    melody: THEME_MELODY,
+    bassPat: [1, 0, 0.6, 0.35], // the trot: beat, rest, then two lighter steps
+    clop: [0, 0.5, 0, 0.7] // hooves answering the bass on the off-beats
   },
   {
-    name: 'Redline', // harder: a saw bass, faster, with the beat pushed
+    name: 'Dust Devil', // harder: the same ground at a gallop, riff instead of whistle
     bpm: 118,
+    bars: 4,
     perStar: 14,
     bass: 'sawtooth',
     bassCutoff: 700,
     bassGain: 0.075,
     padGain: 0.024,
-    melodyType: 'triangle',
-    melodyCutoff: 2600,
-    melodyGain: 0.05,
-    ticks: true,
-    roots: [110.0, 98.0, 116.54, 130.81], // A2, G2, Bb2, C3
-    chords: [
-      [220.0, 261.63, 329.63], // Am
-      [196.0, 246.94, 293.66], // G
-      [233.08, 293.66, 349.23], // Bb
-      [261.63, 329.63, 392.0] // C
-    ],
-    melody: [440.0, 0, 523.25, 0, 0, 587.33, 0, 392.0, 466.16, 0, 349.23, 0, 523.25, 0, 659.25, 0]
+    melodyType: 'sawtooth',
+    melodyCutoff: 1900,
+    melodyGain: 0.045,
+    scoop: true,
+    pluck: true, // the riff is picked short, like strings
+    roots: [110.0, 98.0, 87.31, 82.41], // Am, G, F, E
+    chords: [FIFTH_A, FIFTH_G, FIFTH_F, FIFTH_E],
+    melody: [440.0, 0, 659.25, 0, 880.0, 0, 659.25, 587.33, 523.25, 0, 659.25, 0, 440.0, 392.0, 329.63, 0],
+    bassPat: [1, 0.45, 0.85, 0.45],
+    clop: [0.6, 0, 0.9, 0.3]
   }
 ];
 
 /// How many stations the stereo has.
 export const STATION_COUNT = STATIONS.length;
 
-// The one the stereo is tuned to. Station 1 is the chase tune the game always
-// had, so a player who never touches the dial hears what they always heard.
+// The one the stereo is tuned to. Station 1 is the main theme itself, so a
+// player who never touches the dial hears the tune the game is built on.
 let station = 1;
 
 /// Tunes to a station. A change takes effect at once, from the top of that
@@ -175,7 +193,7 @@ export function unlockAudio() {
 // wave so the note sounds like an instrument rather than a test tone.
 function tone(
   freq,
-  { to = 0, type = 'square', at = 0, dur = 0.12, gain = 0.15, attack = 0.008, cutoff = 0 } = {}
+  { to = 0, type = 'square', at = 0, dur = 0.12, gain = 0.15, attack = 0.008, cutoff = 0, glide = 0 } = {}
 ) {
   const t = ctx.currentTime + Math.max(0, at);
   const osc = ctx.createOscillator();
@@ -183,7 +201,12 @@ function tone(
 
   osc.type = type;
   osc.frequency.setValueAtTime(freq, t);
-  if (to) osc.frequency.exponentialRampToValueAtTime(to, t + dur);
+  if (to) {
+    // A glide lands on the note early — a whistle's scoop, a string's bend.
+    // Without one the whole note drifts, which is how the siren falls.
+    const over = glide > 0 ? Math.min(glide, dur) : dur;
+    osc.frequency.exponentialRampToValueAtTime(to, t + over);
+  }
 
   env.gain.setValueAtTime(0.0001, t);
   env.gain.exponentialRampToValueAtTime(gain, t + attack);
@@ -341,22 +364,27 @@ export function updateTune(wanted) {
   const now = ctx.currentTime;
 
   while (tune.next < now + 0.25) {
-    const i = tune.step % 16;
+    const loopSteps = 4 * st.bars;
+    const i = tune.step % loopSteps;
     const bar = Math.floor(i / 4);
     const pos = i % 4;
     const at = tune.next - now;
 
-    // The bass pulse: felt on the beat, lighter on the off-beats.
-    tone(st.roots[bar], {
-      type: st.bass,
-      at,
-      dur: step * 0.9,
-      gain: pos === 0 ? st.bassGain : st.bassGain * 0.55,
-      attack: 0.012,
-      cutoff: st.bassCutoff
-    });
+    // The bass, straight off the station's pattern: a step's weight of 0 is a
+    // rest, and anything under it plays that much of the note.
+    const beat = st.bassPat[pos];
+    if (beat) {
+      tone(st.roots[bar], {
+        type: st.bass,
+        at,
+        dur: step * 0.9,
+        gain: st.bassGain * beat,
+        attack: 0.012,
+        cutoff: st.bassCutoff
+      });
+    }
 
-    // Two soft chord tones in the middle of each bar.
+    // Two soft chord tones in the middle of each bar, a bare fifth.
     if (pos === 2) {
       tone(st.chords[bar][1], {
         type: 'sine',
@@ -376,20 +404,25 @@ export function updateTune(wanted) {
       });
     }
 
-    // The melody: a note or two to the bar, all of them tones of the chord.
+    // The melody: a note or two to the bar. A whistling station slides up into
+    // each note; a plucked one is picked short, like strings.
     if (st.melody[i]) {
-      tone(st.melody[i], {
+      const f = st.melody[i];
+      tone(st.scoop ? f * 0.9 : f, {
+        to: st.scoop ? f : 0,
+        glide: st.scoop ? 0.09 : 0,
         type: st.melodyType,
         at,
-        dur: step * 1.6,
+        dur: st.pluck ? step * 0.8 : step * 1.6,
         gain: st.melodyGain,
-        attack: 0.02,
+        attack: st.pluck ? 0.004 : 0.02,
         cutoff: st.melodyCutoff
       });
     }
 
-    // A quiet tick on the off-beats keeps the time without any hiss.
-    if (st.ticks && (pos === 1 || pos === 3)) noise(at, 0.035, 0.012, 5200);
+    // The hoofbeats: a filtered tap over the bass, its own pattern to a bar.
+    const hoof = st.clop ? st.clop[pos] : 0;
+    if (hoof) noise(at, 0.045, 0.022 * hoof, 4200);
 
     tune.step += 1;
     tune.next += step;
