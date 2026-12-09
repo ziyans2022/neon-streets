@@ -478,8 +478,28 @@ export class GameScene extends Phaser.Scene {
     this.blockGfx = this.add.graphics().setDepth(-14);
     this.drawCity();
     this.headlamps = [-1, 1].map(() =>
-      this.add.image(0, 0, 'headlamp').setOrigin(0, 0.5).setDepth(3).setVisible(false)
+      this.add
+        .image(0, 0, 'headlamp')
+        .setOrigin(0, 0.5)
+        .setDepth(3)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false)
     );
+    // Soft additive brake/tail lights and nitro exhaust glow.
+    this.tailGlows = [-1, 1].map(() =>
+      this.add
+        .image(0, 0, 'glow-dot')
+        .setDepth(11)
+        .setTint(0xff2e55)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false)
+    );
+    this.boostGlow = this.add
+      .image(0, 0, 'glow-dot')
+      .setDepth(9)
+      .setTint(0x00e5ff)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setVisible(false);
     // The far side of the tunnel is not built here: it cannot be reached before
     // the car has crossed the city, so putting it up would only hold the first
     // frame back. It is built once the first frame has been drawn instead.
@@ -661,7 +681,7 @@ export class GameScene extends Phaser.Scene {
       dash(0, c, WORLD, c);
     }
 
-    this.drawStartJunction();
+    this.drawJunctions();
 
     // The pavements every block sits on are drawn into one layer, and so is the
     // neon along every building: a hundred blocks then cost two game objects,
@@ -727,33 +747,60 @@ export class GameScene extends Phaser.Scene {
     this.createRailway();
   }
 
-  drawStartJunction() {
-    const centre = roadCentre(START_JUNCTION);
+  // Spread crosswalks, warm streetlamps and subtle wet-asphalt reflection
+  // streaks across every interior junction so the whole city keeps the same
+  // atmosphere once the player drives off the starting block.
+  drawJunctions() {
     const markings = this.add.graphics().setDepth(-15);
     const fixtures = this.add.graphics().setDepth(-9);
-    markings.fillStyle(0xd5dae7, 0.36);
-    for (const side of [-1, 1]) {
-      const crossing = centre + side * (ROAD / 2 + 16);
-      for (const offset of [-44, -30, -16, 16, 30, 44]) {
-        markings.fillRect(centre + offset - 4, crossing - 11, 8, 22);
-        markings.fillRect(crossing - 11, centre + offset - 4, 22, 8);
-      }
+    const warmTints = [0xffd28e, 0xffc478, 0x9de6ff];
 
-      const lampX = centre + side * (ROAD / 2 + 5);
-      const lampY = centre - side * (ROAD / 2 + 5);
-      const poolX = lampX - side * 26;
-      const poolY = lampY + side * 20;
-      this.add.image(poolX, poolY, 'street-pool').setDisplaySize(148, 100).setDepth(-16);
-      for (let i = 0; i < 5; i += 1) {
-        markings.fillStyle(0xffc483, 0.17 - i * 0.02);
-        markings.fillRect(poolX - 18 + (i % 2) * 12, poolY + side * i * 8, 36 - i * 4, 2);
+    for (let c = 1; c < COLS; c += 1) {
+      for (let r = 1; r < COLS; r += 1) {
+        // Keep clear of the railway corridor in the north-west corner.
+        if (r === RAIL_ROW && c <= 1) continue;
+
+        const cx = roadCentre(c);
+        const cy = roadCentre(r);
+        const isStart = c === START_JUNCTION && r === START_JUNCTION;
+
+        markings.fillStyle(0xd5dae7, isStart ? 0.36 : 0.24);
+        for (const side of [-1, 1]) {
+          const crossY = cy + side * (ROAD / 2 + 16);
+          const crossX = cx + side * (ROAD / 2 + 16);
+          for (const offset of [-44, -30, -16, 16, 30, 44]) {
+            markings.fillRect(cx + offset - 4, crossY - 11, 8, 22);
+            markings.fillRect(crossX - 11, cy + offset - 4, 22, 8);
+          }
+
+          const lampX = cx + side * (ROAD / 2 + 5);
+          const lampY = cy - side * (ROAD / 2 + 5);
+          const poolX = lampX - side * 26;
+          const poolY = lampY + side * 20;
+          const tint = isStart ? 0xffd28e : warmTints[(c + r * 2) % warmTints.length];
+
+          this.add
+            .image(poolX, poolY, 'street-pool')
+            .setDisplaySize(isStart ? 160 : 140, isStart ? 110 : 96)
+            .setTint(tint)
+            .setAlpha(isStart ? 0.95 : 0.72)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setDepth(-16);
+
+          const streaks = isStart ? 5 : 3;
+          for (let i = 0; i < streaks; i += 1) {
+            markings.fillStyle(tint, (isStart ? 0.17 : 0.1) - i * 0.02);
+            markings.fillRect(poolX - 18 + (i % 2) * 12, poolY + side * i * 8, 36 - i * 4, 2);
+          }
+
+          fixtures.fillStyle(0x151827, 1);
+          fixtures.fillCircle(lampX, lampY, 6);
+          fixtures.lineStyle(3, 0x778096, 1);
+          fixtures.lineBetween(lampX, lampY, lampX - side * 13, lampY);
+          fixtures.fillStyle(tint, 1);
+          fixtures.fillRoundedRect(lampX - side * 13 - 5, lampY - 3, 10, 6, 2);
+        }
       }
-      fixtures.fillStyle(0x151827, 1);
-      fixtures.fillCircle(lampX, lampY, 6);
-      fixtures.lineStyle(3, 0x778096, 1);
-      fixtures.lineBetween(lampX, lampY, lampX - side * 13, lampY);
-      fixtures.fillStyle(0xffd49b, 1);
-      fixtures.fillRoundedRect(lampX - side * 13 - 5, lampY - 3, 10, 6, 2);
     }
   }
 
@@ -3671,16 +3718,20 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  // Headlamps sit below the car and world markers. The police glows use the
-  // screen layer above the weather wash.
+  // Headlamps stay lit on dark asphalt (softer in dusk/day, full power at
+  // night), paired with brake-light / nitro glows and alternating police
+  // siren strobes on the additive overlay layer.
   drawNightLights() {
     const g = this.nightGfx;
     g.clear();
-    const darkStreet = this.night && !this.hidden;
-    const beamsVisible = darkStreet && !this.onFoot;
+    const beamsVisible = !this.hidden && !this.onFoot;
     for (const lamp of this.headlamps) lamp.setVisible(beamsVisible);
+    for (const tail of this.tailGlows) tail.setVisible(beamsVisible);
+    this.boostGlow.setVisible(beamsVisible && this.boosting);
+
     if (beamsVisible) this.drawHeadlights();
-    if (darkStreet) this.drawPoliceGlows(g, this.cameras.main);
+    if (!this.hidden) this.drawPoliceGlows(g, this.cameras.main);
+    if (beamsVisible && this.boosting && !this.reduceMotion) this.drawBoostStreaks(g);
   }
 
   drawHeadlights() {
@@ -3688,27 +3739,92 @@ export class GameScene extends Phaser.Scene {
     const forwardX = Math.cos(angle);
     const forwardY = Math.sin(angle);
     const nose = this.player.displayWidth / 2 - 4;
-    const spacing = this.player.displayHeight * 0.25;
+    const rear = this.player.displayWidth / 2 - 2;
+    const spacing = this.onBike ? 0 : this.player.displayHeight * 0.27;
+    const beamAlpha = this.night ? 0.96 : 0.58;
+    const beamScaleX = this.boosting ? 1.18 : 1;
 
     this.headlamps.forEach((lamp, index) => {
       const side = index === 0 ? -1 : 1;
-      lamp.setPosition(
-        this.player.x + forwardX * nose - forwardY * spacing * side,
-        this.player.y + forwardY * nose + forwardX * spacing * side
-      ).setRotation(angle + side * 0.055);
+      lamp
+        .setPosition(
+          this.player.x + forwardX * nose - forwardY * spacing * side,
+          this.player.y + forwardY * nose + forwardX * spacing * side
+        )
+        .setRotation(angle + (this.onBike ? 0 : side * 0.05))
+        .setScale(beamScaleX, this.onBike ? 0.72 : 1)
+        .setAlpha(this.onBike && index === 1 ? 0 : beamAlpha);
     });
+
+    const body = this.player.body;
+    const speed = body ? Math.hypot(body.velocity.x, body.velocity.y) : 0;
+    const braking =
+      this.state === STATE.PLAYING && (this.keys.SPACE.isDown || speed < this.prevSpeed - 12);
+    const tailAlpha = braking ? 0.9 : this.night ? 0.36 : 0.22;
+    const tailScale = braking ? 0.56 : 0.34;
+    this.tailGlows.forEach((tail, index) => {
+      const side = index === 0 ? -1 : 1;
+      tail
+        .setPosition(
+          this.player.x - forwardX * rear - forwardY * spacing * side,
+          this.player.y - forwardY * rear + forwardX * spacing * side
+        )
+        .setScale(tailScale)
+        .setAlpha(this.onBike && index === 1 ? 0 : tailAlpha);
+    });
+
+    if (this.boosting) {
+      const pulse = 0.85 + 0.15 * Math.sin(this.clock * 0.04);
+      this.boostGlow
+        .setPosition(
+          this.player.x - forwardX * (rear + 10),
+          this.player.y - forwardY * (rear + 10)
+        )
+        .setRotation(angle)
+        .setScale(0.95 * pulse, 0.48 * pulse)
+        .setTint(Math.floor(this.clock / 70) % 2 ? 0x00e5ff : 0x7cff6b)
+        .setAlpha(0.82);
+    }
   }
 
-  // The glow round each police light bar, drawn over the dark wash.
+  // Alternating red/blue siren halos over every pursuing police car.
   drawPoliceGlows(g, cam) {
+    const strength = this.night ? 1 : 0.55;
+    const phase = Math.floor(this.clock / 180);
     this.policeGroup.getChildren().forEach((car, i) => {
       const px = car.x - cam.scrollX;
       const py = car.y - cam.scrollY;
-      g.fillStyle(i % 2 ? 0x3d7bff : 0xff2e2e, 0.22);
-      g.fillCircle(px, py, 26);
-      g.fillStyle(0xffffff, 0.16);
-      g.fillCircle(px, py, 9);
+      const redActive = (phase + i) % 2 === 0;
+      const mainColor = redActive ? 0xff2e44 : 0x3d8bff;
+      const subColor = redActive ? 0x3d8bff : 0xff2e44;
+
+      g.fillStyle(mainColor, 0.22 * strength);
+      g.fillCircle(px, py, 44);
+      g.fillStyle(mainColor, 0.3 * strength);
+      g.fillCircle(px, py, 22);
+      g.fillStyle(subColor, 0.14 * strength);
+      g.fillCircle(px, py, 30);
+      g.fillStyle(0xffffff, 0.22 * strength);
+      g.fillCircle(px, py, 8);
     });
+  }
+
+  // Subtle screen-edge radial streaks while burning nitro, keeping the HUD
+  // untouched (since HUD elements share cameras.main with scrollFactor 0).
+  drawBoostStreaks(g) {
+    const size = this.scale.gameSize;
+    const cx = size.width / 2;
+    const cy = this.viewH / 2;
+    const rOuter = Math.hypot(cx, cy);
+    const t = this.clock * 0.008;
+    g.lineStyle(1.5, 0x00e5ff, 0.22);
+    for (let i = 0; i < 14; i += 1) {
+      const a = (i / 14) * Math.PI * 2 + Math.sin(t + i) * 0.04;
+      const frac = ((t * 0.55 + i * 0.37) % 1);
+      const r0 = rOuter * (0.58 + frac * 0.28);
+      const r1 = r0 + 36 + frac * 28;
+      g.lineBetween(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    }
   }
 
   // The shadow every vehicle throws on the street, from the same light as the
@@ -4966,8 +5082,11 @@ export class GameScene extends Phaser.Scene {
       const h = vertical ? width : depth;
       facade.fillRect(x - w / 2, y - h / 2, w, h);
     };
-    this.add.image(doorX + outX * 24, doorY + outY * 24, 'street-pool')
-      .setDisplaySize(vertical ? 92 : 150, vertical ? 150 : 92).setDepth(-10);
+    this.add
+      .image(doorX + outX * 24, doorY + outY * 24, 'street-pool')
+      .setDisplaySize(vertical ? 92 : 150, vertical ? 150 : 92)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(-10);
     facade.fillStyle(0x181923, 1);
     spanRect(9, 0, 110, 36);
     facade.fillStyle(0x6c5241, 1);
@@ -5892,14 +6011,21 @@ export class GameScene extends Phaser.Scene {
     this.drawControls();
   }
 
-  // Keeps the player centred on the playfield, the panel above the touch band.
-  // Snaps on the first call, then eases towards the player.
+  // Keeps the player centred on the playfield, with smooth velocity look-ahead
+  // so high-speed driving opens up the road ahead without scaling the HUD.
   followPlayer(dt, snap) {
     const cam = this.cameras.main;
     const size = this.scale.gameSize;
     const k = snap ? 1 : 1 - Math.pow(0.001, dt);
-    const tx = this.player.x - size.width / 2;
-    const ty = this.player.y - this.viewH / 2;
+    let leadX = 0;
+    let leadY = 0;
+    if (!snap && !this.reduceMotion && this.player.body && !this.onFoot) {
+      const lead = this.boosting ? 0.22 : 0.14;
+      leadX = Phaser.Math.Clamp(this.player.body.velocity.x * lead, -84, 84);
+      leadY = Phaser.Math.Clamp(this.player.body.velocity.y * lead, -64, 64);
+    }
+    const tx = this.player.x + leadX - size.width / 2;
+    const ty = this.player.y + leadY - this.viewH / 2;
     cam.scrollX = Phaser.Math.Linear(cam.scrollX, tx, k);
     cam.scrollY = Phaser.Math.Linear(cam.scrollY, ty, k);
   }
@@ -6107,7 +6233,11 @@ export class GameScene extends Phaser.Scene {
     // word that says a shower has started.
     this.rainDarkGfx = this.add.graphics().setScrollFactor(0).setDepth(40);
     this.rainGfx = this.add.graphics().setScrollFactor(0).setDepth(42);
-    this.nightGfx = this.add.graphics().setScrollFactor(0).setDepth(41);
+    this.nightGfx = this.add
+      .graphics()
+      .setScrollFactor(0)
+      .setDepth(41)
+      .setBlendMode(Phaser.BlendModes.ADD);
     this.rainIcon = this.add
       .image(0, 0, 'icon-cloud-rain')
       .setDisplaySize(20, 20)

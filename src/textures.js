@@ -88,25 +88,39 @@ export function makeTextures(scene) {
   scene.textures.addCanvas('street-pool', pool);
 
   const beam = document.createElement('canvas');
-  beam.width = 192;
-  beam.height = 80;
+  beam.width = 216;
+  beam.height = 88;
   const beamCtx = beam.getContext('2d');
   const pixels = beamCtx.createImageData(beam.width, beam.height);
   for (let x = 0; x < beam.width; x += 1) {
     const distance = x / (beam.width - 1);
-    const halfWidth = 5 + 34 * distance;
-    const brightness = 72 * (1 - distance) ** 2;
+    const halfWidth = 5 + 37 * distance;
+    const core = Math.max(0, 1 - distance * 2.4) ** 2;
+    const brightness = 128 * (1 - distance) ** 1.85 + 70 * core;
     for (let y = 0; y < beam.height; y += 1) {
       const falloff = Math.max(0, 1 - Math.abs(y + 0.5 - beam.height / 2) / halfWidth);
       const offset = (y * beam.width + x) * 4;
       pixels.data[offset] = 255;
-      pixels.data[offset + 1] = 236;
-      pixels.data[offset + 2] = 191;
-      pixels.data[offset + 3] = brightness * falloff ** 0.8;
+      pixels.data[offset + 1] = 238;
+      pixels.data[offset + 2] = 198;
+      pixels.data[offset + 3] = Math.min(255, brightness * falloff ** 0.78);
     }
   }
   beamCtx.putImageData(pixels, 0, 0);
   scene.textures.addCanvas('headlamp', beam);
+
+  // Reusable white radial glow dot: tint + ADD blend for brake lights, nitro
+  // exhaust and siren halos without heavy shaders.
+  const dot = document.createElement('canvas');
+  dot.width = dot.height = 64;
+  const dotCtx = dot.getContext('2d');
+  const glow = dotCtx.createRadialGradient(32, 32, 1, 32, 32, 32);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  glow.addColorStop(0.32, 'rgba(255, 255, 255, 0.42)');
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  dotCtx.fillStyle = glow;
+  dotCtx.fillRect(0, 0, 64, 64);
+  scene.textures.addCanvas('glow-dot', dot);
 
   // The edges of the screen: a soft dark frame, drawn with the canvas gradient
   // the graphics tools do not have, so the neon in the middle of the picture
@@ -123,61 +137,102 @@ export function makeTextures(scene) {
   vctx.fillRect(0, 0, 256, 256);
   scene.textures.addCanvas('vignette', vignette);
 
+  // Shared sheen/detail pass so every 48x28 car catches the same NW light,
+  // with hood creases, glass glint, rear window and wing mirrors.
+  const carPolish = (mirrorColor, glassAlpha = 0.28) => {
+    // Wing mirrors
+    g.fillStyle(mirrorColor, 0.95);
+    g.fillRoundedRect(29, 0, 3, 2.5, 1);
+    g.fillRoundedRect(29, 25.5, 3, 2.5, 1);
+    // NW metallic top-edge highlight & SE underside shade
+    g.fillStyle(0xffffff, 0.22);
+    g.fillRoundedRect(4, 2, 39, 3, 1.5);
+    g.fillStyle(0x090c16, 0.34);
+    g.fillRoundedRect(4, 23, 39, 3, 1.5);
+    // Hood contour lines
+    g.lineStyle(1, 0xffffff, 0.16);
+    g.lineBetween(38, 7, 44, 8);
+    g.lineBetween(38, 21, 44, 20);
+    // Rear window
+    g.fillStyle(0x0b1020, 0.92);
+    g.fillRoundedRect(7, 6, 5, 16, 2);
+    // Windshield diagonal glass glints
+    g.lineStyle(1.5, 0xd8f3ff, glassAlpha);
+    g.lineBetween(32, 7, 38, 13);
+    g.lineStyle(1, 0xd8f3ff, glassAlpha * 0.65);
+    g.lineBetween(31, 13, 36, 18);
+  };
+
   // The car taken out on a run, facing right so its rotation is its direction of
   // travel. It is drawn pale so the colour of the chosen car can be tinted over
   // it, with a stripe and dark glass that stay dark whatever the paint.
   g.fillStyle(0xe8edf6, 1);
-  g.fillRoundedRect(0, 0, 48, 28, 8);
+  g.fillRoundedRect(0, 1, 48, 26, 8);
   g.fillStyle(0x1a2136, 1);
   g.fillRect(6, 12, 22, 4); // the stripe along the roof
   g.fillStyle(0xa9b3c6, 1);
   g.fillRoundedRect(14, 6, 14, 16, 3);
+  g.fillStyle(0xffffff, 0.16);
+  g.fillRoundedRect(15, 7, 12, 4, 2); // roof sheen
   g.fillStyle(0x0b1020, 1);
-  g.fillRoundedRect(30, 5, 12, 18, 3);
-  g.fillStyle(0xfff3c4, 1);
-  g.fillRect(43, 3, 3, 6);
-  g.fillRect(43, 19, 3, 6);
-  g.fillStyle(0xff2e88, 1);
-  g.fillRect(2, 3, 3, 6);
-  g.fillRect(2, 19, 3, 6);
+  g.fillRoundedRect(30, 5, 11, 18, 3);
+  carPolish(0xdbe3f0);
+  g.fillStyle(0xfff6d1, 1);
+  g.fillRoundedRect(43, 3, 3.5, 6, 1.5);
+  g.fillRoundedRect(43, 19, 3.5, 6, 1.5);
+  g.fillStyle(0xff2e63, 1);
+  g.fillRoundedRect(1.5, 3, 3.5, 6, 1.5);
+  g.fillRoundedRect(1.5, 19, 3.5, 6, 1.5);
   g.lineStyle(2, 0x0b0d17, 1);
-  g.strokeRoundedRect(1, 1, 46, 26, 7);
+  g.strokeRoundedRect(1, 1.5, 46, 25, 7);
   g.generateTexture('player', 48, 28);
   g.clear();
 
   // The police car: white with a blue stripe and a red and blue light bar.
   g.fillStyle(0xf2f4f8, 1);
-  g.fillRoundedRect(0, 0, 48, 28, 8);
+  g.fillRoundedRect(0, 1, 48, 26, 8);
   g.fillStyle(0x1f4fd8, 1);
   g.fillRect(0, 12, 48, 4);
   g.fillStyle(0x0b1020, 1);
-  g.fillRoundedRect(30, 5, 12, 18, 3);
+  g.fillRoundedRect(30, 5, 11, 18, 3);
   g.fillStyle(0xd8dee9, 1);
   g.fillRoundedRect(14, 6, 14, 16, 3);
+  carPolish(0xe2e8f2);
   g.fillStyle(0xff2e2e, 1);
-  g.fillRect(16, 9, 6, 10);
+  g.fillRoundedRect(17, 8, 5, 6, 1.5);
   g.fillStyle(0x3d7bff, 1);
-  g.fillRect(22, 9, 6, 10);
+  g.fillRoundedRect(17, 14, 5, 6, 1.5);
+  g.fillStyle(0xffffff, 0.7);
+  g.fillRect(19, 12, 2, 4);
+  g.fillStyle(0xfff6d1, 1);
+  g.fillRoundedRect(43, 3, 3.5, 6, 1.5);
+  g.fillRoundedRect(43, 19, 3.5, 6, 1.5);
+  g.fillStyle(0xff2e44, 1);
+  g.fillRoundedRect(1.5, 3, 3.5, 6, 1.5);
+  g.fillRoundedRect(1.5, 19, 3.5, 6, 1.5);
   g.lineStyle(2, 0x0b0d17, 1);
-  g.strokeRoundedRect(1, 1, 46, 26, 7);
+  g.strokeRoundedRect(1, 1.5, 46, 25, 7);
   g.generateTexture('police', 48, 28);
   g.clear();
 
   // A civilian car, drawn pale so a tint can paint it any colour.
   g.fillStyle(0xe4e9f2, 1);
-  g.fillRoundedRect(0, 0, 48, 28, 8);
+  g.fillRoundedRect(0, 1, 48, 26, 8);
   g.fillStyle(0x0b1020, 1);
-  g.fillRoundedRect(28, 5, 13, 18, 3);
+  g.fillRoundedRect(28, 5, 12, 18, 3);
   g.fillStyle(0xa9b3c6, 1);
-  g.fillRoundedRect(12, 6, 14, 16, 3);
+  g.fillRoundedRect(13, 6, 13, 16, 3);
+  g.fillStyle(0xffffff, 0.14);
+  g.fillRoundedRect(14, 7, 11, 4, 2);
+  carPolish(0xd5dce8, 0.22);
   g.fillStyle(0xfff3c4, 1);
-  g.fillRect(43, 3, 3, 6);
-  g.fillRect(43, 19, 3, 6);
+  g.fillRoundedRect(43, 3, 3.5, 6, 1.5);
+  g.fillRoundedRect(43, 19, 3.5, 6, 1.5);
   g.fillStyle(0xd8465c, 1);
-  g.fillRect(2, 3, 3, 6);
-  g.fillRect(2, 19, 3, 6);
+  g.fillRoundedRect(1.5, 3, 3.5, 6, 1.5);
+  g.fillRoundedRect(1.5, 19, 3.5, 6, 1.5);
   g.lineStyle(2, 0x0b0d17, 1);
-  g.strokeRoundedRect(1, 1, 46, 26, 7);
+  g.strokeRoundedRect(1, 1.5, 46, 25, 7);
   g.generateTexture('traffic', 48, 28);
   g.clear();
 
