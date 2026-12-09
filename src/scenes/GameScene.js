@@ -506,14 +506,14 @@ export class GameScene extends Phaser.Scene {
     // A car's shadow is drawn every frame, over the road and the blocks' shadows
     // and under the car itself, so that it follows it round every corner.
     this.carShadowGfx = this.add.graphics().setDepth(-13);
-    this.windowsGfx = this.add.graphics().setDepth(2).setVisible(false);
+    this.windowsGfx = this.add.graphics().setDepth(2).setAlpha(0.58);
     this.drawWindows();
 
-    // Summer is one long dusk: the windows come on with the run and stay on.
+    // Summer is one long dusk: the windows come on at full strength and stay on.
     if (this.season === 'summer') {
       this.night = true;
       this.nightUntil = Infinity;
-      this.windowsGfx.setVisible(true);
+      this.windowsGfx.setAlpha(1);
     }
     this.skidGfx = this.add.graphics().setDepth(-8);
     this.beamGfx = this.add.graphics().setDepth(4);
@@ -687,6 +687,7 @@ export class GameScene extends Phaser.Scene {
     // neon along every building: a hundred blocks then cost two game objects,
     // not four hundred, while each block still reads as its own corner.
     const pave = this.add.graphics().setDepth(-18);
+    const spill = this.add.graphics().setDepth(-17).setBlendMode(Phaser.BlendModes.ADD);
     const edges = this.add.graphics().setDepth(1);
 
     // Blocks of buildings. Each block is split into one, two or four buildings,
@@ -729,7 +730,7 @@ export class GameScene extends Phaser.Scene {
             // across the pavement, its two walls falling away to the eye, and
             // the roof standing on them, set back from the kerb.
             const roof = this.blockBox(x, y, w, h, fill);
-            this.paintRoof(roof, fill, neon, edges);
+            this.paintRoof(roof, fill, neon, edges, spill);
 
             // The body the car cannot drive through, kept as its own shape and
             // never drawn: the box above it is what the street sees. It is the
@@ -741,10 +742,30 @@ export class GameScene extends Phaser.Scene {
             this.buildings.push(roof);
           }
         }
+
+        // Coastal palms on streetlamp-free block corners (NW / SE).
+        this.placeBlockPalms(x0, y0, B, c, r);
       }
     }
 
     this.createRailway();
+  }
+
+  placeBlockPalms(x0, y0, size, col, row) {
+    const hash = Math.abs(col * 7 + row * 13);
+    const corners = [
+      { x: x0 + 9, y: y0 + 9, show: hash % 3 !== 0 },
+      { x: x0 + size - 9, y: y0 + size - 9, show: (hash + 1) % 3 === 0 }
+    ];
+    corners.forEach((spot, idx) => {
+      if (!spot.show) return;
+      const d = 34 + ((hash + idx * 5) % 9);
+      this.add
+        .image(spot.x, spot.y, 'palm')
+        .setDisplaySize(d, d)
+        .setRotation((hash * 1.1 + idx * 2.3) % (Math.PI * 2))
+        .setDepth(12);
+    });
   }
 
   // Spread crosswalks, warm streetlamps and subtle wet-asphalt reflection
@@ -804,35 +825,116 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  paintRoof(roof, fill, neon, edges) {
+  paintRoof(roof, fill, neon, edges, spill) {
     const index = PALETTE.buildings.indexOf(fill);
     const left = roof.x - roof.w / 2;
     const top = roof.y - roof.h / 2;
     const right = left + roof.w;
+    const bottom = top + roof.h;
     this.add.image(roof.x, roof.y, 'roof-' + index).setDisplaySize(roof.w, roof.h);
 
-    edges.lineStyle(7, neon, 0.08);
-    edges.lineBetween(left, top, right, top);
-    edges.lineStyle(2, neon, 0.51);
-    edges.lineBetween(left + 1, top + 1, right - 1, top + 1);
-    edges.lineBetween(left + 1, top + 1, left + 1, top + Math.min(38, roof.h / 3));
+    // Neon light spill onto the north and west pavements around the block.
+    if (spill) {
+      const fLeft = roof.left ?? left;
+      const fTop = roof.top ?? top;
+      const fRight = roof.right ?? right;
+      const fBottom = roof.bottom ?? bottom;
+      const westLen = Math.min(fBottom - fTop, Math.max(44, (fBottom - fTop) * 0.48));
+      const bands = [
+        { out: 18, alpha: 0.032 },
+        { out: 11, alpha: 0.06 },
+        { out: 5, alpha: 0.1 }
+      ];
+      for (const b of bands) {
+        spill.fillStyle(neon, b.alpha);
+        spill.fillRect(fLeft - b.out, fTop - b.out, fRight - fLeft + b.out * 1.4, b.out + 3);
+        spill.fillRect(fLeft - b.out, fTop, b.out + 3, westLen + b.out * 0.5);
+      }
+    }
 
-    // Equipment follows the building dimensions and adds no gameplay randomness.
-    const detail = Math.round(left + top) % 4;
-    if (detail > 1) return;
-    const x = left + roof.w * 0.68;
-    const y = top + roof.h * 0.35;
-    edges.fillStyle(0x0a0e1a, 0.72);
-    edges.fillRoundedRect(x - 1, y + 1, 33, 23, 3);
-    edges.fillStyle(detail === 0 ? 0x46536a : 0x36515b, 1);
-    edges.fillRoundedRect(x - 5, y - 3, 32, 21, 3);
-    edges.lineStyle(1, 0x96b1be, 0.58);
-    if (detail === 0) {
+    // Layered rooftop neon parapet glow.
+    edges.lineStyle(8, neon, 0.11);
+    edges.lineBetween(left, top, right, top);
+    edges.lineStyle(2.5, neon, 0.62);
+    edges.lineBetween(left + 1, top + 1, right - 1, top + 1);
+    edges.lineBetween(left + 1, top + 1, left + 1, top + Math.min(46, roof.h * 0.42));
+    edges.lineStyle(1, 0xffffff, 0.35);
+    edges.lineBetween(left + 3, top + 1, right - 3, top + 1);
+
+    // Deterministic rooftop props with varied styles and quadrant placement.
+    const seed = Math.abs(Math.round(left * 3 + top * 7));
+
+    // Large single-building roofs occasionally carry a helipad.
+    if (roof.w >= 170 && roof.h >= 170 && seed % 3 === 0) {
+      const hx = roof.x;
+      const hy = roof.y;
+      const r = 34;
+      edges.fillStyle(0x0b101e, 0.45);
+      edges.fillCircle(hx, hy, r + 4);
+      edges.lineStyle(2.5, 0xffd23f, 0.58);
+      edges.strokeCircle(hx, hy, r);
+      edges.lineStyle(1, neon, 0.35);
+      edges.strokeCircle(hx, hy, r - 6);
+      edges.lineStyle(3.5, 0xe8edf6, 0.62);
+      edges.lineBetween(hx - 10, hy - 14, hx - 10, hy + 14);
+      edges.lineBetween(hx + 10, hy - 14, hx + 10, hy + 14);
+      edges.lineBetween(hx - 10, hy, hx + 10, hy);
+      return;
+    }
+
+    const variant = seed % 5;
+    if (variant === 4) return;
+    const qx = (seed >> 1) % 2 === 0 ? 0.24 : 0.62;
+    const qy = (seed >> 2) % 2 === 0 ? 0.24 : 0.58;
+    const x = Phaser.Math.Clamp(left + roof.w * qx, left + 14, right - 42);
+    const y = Phaser.Math.Clamp(top + roof.h * qy, top + 14, bottom - 34);
+
+    if (variant === 0) {
+      // Twin-fan HVAC unit
+      edges.fillStyle(0x0a0e1a, 0.72);
+      edges.fillRoundedRect(x - 1, y + 1, 33, 23, 3);
+      edges.fillStyle(0x46536a, 1);
+      edges.fillRoundedRect(x - 5, y - 3, 32, 21, 3);
+      edges.lineStyle(1, 0x96b1be, 0.58);
       edges.strokeCircle(x + 4, y + 7, 5);
       edges.strokeCircle(x + 18, y + 7, 5);
+    } else if (variant === 1) {
+      // Glass skylight atrium with diagonal cyan reflection
+      edges.fillStyle(0x0a0e1a, 0.65);
+      edges.fillRoundedRect(x, y + 2, 34, 20, 2);
+      edges.fillStyle(0x1f3d52, 0.95);
+      edges.fillRoundedRect(x - 2, y - 1, 34, 19, 2);
+      edges.lineStyle(1.2, 0x7ce8ff, 0.45);
+      edges.strokeRect(x - 2, y - 1, 34, 19);
+      edges.lineBetween(x + 9, y - 1, x + 9, y + 18);
+      edges.lineBetween(x + 21, y - 1, x + 21, y + 18);
+      edges.lineStyle(1.5, 0xd8f6ff, 0.32);
+      edges.lineBetween(x + 2, y + 2, x + 12, y + 14);
+    } else if (variant === 2) {
+      // Rooftop circular water tank
+      const tx = x + 12;
+      const ty = y + 10;
+      edges.fillStyle(0x080b14, 0.68);
+      edges.fillCircle(tx + 4, ty + 4, 13);
+      edges.fillStyle(0x3a485e, 1);
+      edges.fillCircle(tx, ty, 12);
+      edges.lineStyle(1.5, 0x9cb8d4, 0.52);
+      edges.strokeCircle(tx, ty, 12);
+      edges.lineStyle(1, 0x1a2233, 0.7);
+      edges.strokeCircle(tx, ty, 6);
+      edges.fillStyle(0xc8e4ff, 0.25);
+      edges.fillCircle(tx - 4, ty - 4, 3);
     } else {
-      edges.strokeRect(x, y, 22, 14);
-      edges.lineBetween(x + 11, y, x + 11, y + 14);
+      // Stair bulkhead + twin vent pipes
+      edges.fillStyle(0x0a0e1a, 0.72);
+      edges.fillRoundedRect(x, y + 2, 26, 22, 2);
+      edges.fillStyle(0x364359, 1);
+      edges.fillRoundedRect(x - 3, y - 2, 25, 20, 2);
+      edges.lineStyle(1, 0xa8c0d8, 0.42);
+      edges.strokeRect(x - 3, y - 2, 25, 20);
+      edges.fillStyle(0x7c8ea6, 0.85);
+      edges.fillCircle(x + 27, y + 3, 2.6);
+      edges.fillCircle(x + 27, y + 11, 2.6);
     }
   }
 
@@ -867,8 +969,9 @@ export class GameScene extends Phaser.Scene {
       dash(FAR_X, farRoadY(i), FAR_X + FAR_W, farRoadY(i));
     }
 
-    // Its pavements and its neon, one layer each, as on this side.
+    // Its pavements, neon sidewalk spills and roof rims, one layer each.
     const pave = this.add.graphics().setDepth(-18);
+    const spill = this.add.graphics().setDepth(-17).setBlendMode(Phaser.BlendModes.ADD);
     const edges = this.add.graphics().setDepth(1);
 
     // Its blocks: one building each, so there is room to open the car out.
@@ -894,13 +997,15 @@ export class GameScene extends Phaser.Scene {
         // Its blocks stand as boxes too, so both sides of the tunnel are seen
         // from the same street and the two cities meet on one horizon.
         const roof = this.blockBox(x, y, w, h, fill);
-        this.paintRoof(roof, fill, neon, edges);
+        this.paintRoof(roof, fill, neon, edges, spill);
 
         const building = this.add.rectangle(x, y, w, h, 0x000000, 0).setVisible(false);
         this.physics.add.existing(building, true);
         this.walls.push(building);
         this.farWalls.push(building);
         this.buildings.push(roof);
+
+        this.placeBlockPalms(x0, y0, B, c + 10, r);
       }
     }
 
@@ -974,8 +1079,21 @@ export class GameScene extends Phaser.Scene {
     g.fillRect(left, top, w, edge);
     g.fillRect(left, top + edge, edge, h - edge);
 
-    // Where the roof sits, for the paint, the neon and the windows above it.
-    return { x: (rl + rr) / 2, y: (rt + rb) / 2, w: rr - rl, h: rb - rt };
+    // Where the roof and sloped walls sit, for paint, neon spill and facade windows.
+    return {
+      x: (rl + rr) / 2,
+      y: (rt + rb) / 2,
+      w: rr - rl,
+      h: rb - rt,
+      left,
+      top,
+      right,
+      bottom,
+      rl,
+      rt,
+      rr,
+      rb
+    };
   }
 
   // The two mouths of the tunnel, one on each side. Driving into either one
@@ -3690,30 +3808,57 @@ export class GameScene extends Phaser.Scene {
     this.night = true;
     this.nightUntil = this.elapsed + NIGHT_MS;
     this.paintWeather();
-    this.windowsGfx.setVisible(true);
+    this.windowsGfx.setAlpha(1);
   }
 
   stopNight() {
     this.night = false;
     this.nextNightAt = this.elapsed + NIGHT_FIRST;
     this.paintWeather();
-    this.windowsGfx.setVisible(false);
+    this.windowsGfx.setAlpha(0.58);
     this.nightGfx.clear();
   }
 
-  // A handful of lit squares on each building, drawn once: as close as a city
-  // seen from directly above gets to windows.
+  // Architectural lit window rows along each building's 2.5D south and east
+  // walls, turning the sloped trapezoids into multi-storey towers.
   drawWindows() {
     const g = this.windowsGfx;
     if (!g) return;
     g.clear();
-    this.buildings.forEach((b) => {
-      const count = Phaser.Math.Between(4, 8);
-      for (let i = 0; i < count; i += 1) {
-        const x = b.x + Phaser.Math.Between(-(b.w / 2 - 14), b.w / 2 - 14);
-        const y = b.y + Phaser.Math.Between(-(b.h / 2 - 14), b.h / 2 - 14);
-        g.fillStyle(0xffe6a0, 0.35 + Math.random() * 0.5);
-        g.fillRect(x - 3.5, y - 3.5, 7, 7);
+    const tones = [0xffe39e, 0xffc97a, 0x7eeaff];
+
+    this.buildings.forEach((b, idx) => {
+      if (b.rl === undefined) return;
+      const seed = Math.abs(Math.round(b.left * 3 + b.top * 5)) + idx * 11;
+
+      // South facade: two storey rows between the roof parapet (rb) and kerb (bottom)
+      for (let floor = 0; floor < 2; floor += 1) {
+        const t = floor === 0 ? 0.34 : 0.72;
+        const y = Phaser.Math.Linear(b.rb, b.bottom, t);
+        const x0 = Phaser.Math.Linear(b.rl, b.left, t) + 10;
+        const x1 = Phaser.Math.Linear(b.rr, b.right, t) - 10;
+        for (let x = x0, n = 0; x <= x1 - 7; x += 14, n += 1) {
+          const h = (seed + floor * 17 + n * 29) % 10;
+          if (h > 5) continue;
+          const color = tones[h % tones.length];
+          g.fillStyle(color, h === 0 ? 0.85 : 0.58);
+          g.fillRect(x, y - 1.2, 7.5, 2.4);
+        }
+      }
+
+      // East facade: two vertical storey bands, slightly dimmer in the deeper shade
+      for (let floor = 0; floor < 2; floor += 1) {
+        const t = floor === 0 ? 0.34 : 0.72;
+        const x = Phaser.Math.Linear(b.rr, b.right, t);
+        const y0 = Phaser.Math.Linear(b.rt, b.top, t) + 10;
+        const y1 = Phaser.Math.Linear(b.rb, b.bottom, t) - 10;
+        for (let y = y0, n = 0; y <= y1 - 7; y += 14, n += 1) {
+          const h = (seed + 7 + floor * 23 + n * 31) % 10;
+          if (h > 4) continue;
+          const color = tones[h % tones.length];
+          g.fillStyle(color, h === 0 ? 0.68 : 0.44);
+          g.fillRect(x - 1.2, y, 2.4, 7.5);
+        }
       }
     });
   }

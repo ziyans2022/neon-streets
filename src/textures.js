@@ -122,6 +122,70 @@ export function makeTextures(scene) {
   dotCtx.fillRect(0, 0, 64, 64);
   scene.textures.addCanvas('glow-dot', dot);
 
+  // Top-down coastal palm tree with SE ground shadow and NW-lit fronds.
+  const palm = document.createElement('canvas');
+  palm.width = palm.height = 64;
+  const pctx = palm.getContext('2d');
+  pctx.save();
+  // Soft shadow cast south-east onto the pavement
+  pctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  pctx.beginPath();
+  pctx.ellipse(36, 37, 21, 19, 0.35, 0, Math.PI * 2);
+  pctx.fill();
+
+  const cx = 30;
+  const cy = 30;
+  const fronds = 8;
+  // Back shadow fronds
+  for (let i = 0; i < fronds; i += 1) {
+    const a = (i / fronds) * Math.PI * 2 + 0.22;
+    const len = i % 2 === 0 ? 24 : 20;
+    pctx.save();
+    pctx.translate(cx, cy);
+    pctx.rotate(a);
+    pctx.fillStyle = '#0f4c3b';
+    pctx.beginPath();
+    pctx.moveTo(0, 0);
+    pctx.quadraticCurveTo(len * 0.55, -5.5, len, -0.5);
+    pctx.quadraticCurveTo(len * 0.55, 5.5, 0, 0);
+    pctx.fill();
+    pctx.restore();
+  }
+  // Main fronds + NW sunlit highlight rib
+  for (let i = 0; i < fronds; i += 1) {
+    const a = (i / fronds) * Math.PI * 2;
+    const len = i % 2 === 0 ? 25 : 21;
+    const lit = Math.cos(a + Math.PI * 0.75) > -0.15;
+    pctx.save();
+    pctx.translate(cx, cy);
+    pctx.rotate(a);
+    pctx.fillStyle = lit ? '#25a874' : '#187554';
+    pctx.beginPath();
+    pctx.moveTo(0, 0);
+    pctx.quadraticCurveTo(len * 0.52, -4.8, len, 0);
+    pctx.quadraticCurveTo(len * 0.52, 4.8, 0, 0);
+    pctx.fill();
+    pctx.strokeStyle = lit ? 'rgba(130, 255, 196, 0.55)' : 'rgba(60, 190, 140, 0.28)';
+    pctx.lineWidth = 1.2;
+    pctx.beginPath();
+    pctx.moveTo(2, 0);
+    pctx.lineTo(len * 0.86, 0);
+    pctx.stroke();
+    pctx.restore();
+  }
+  // Crown centre
+  pctx.fillStyle = '#5c4028';
+  pctx.beginPath();
+  pctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+  pctx.fill();
+  pctx.fillStyle = '#7dffb3';
+  pctx.globalAlpha = 0.4;
+  pctx.beginPath();
+  pctx.arc(cx - 1, cy - 1, 1.8, 0, Math.PI * 2);
+  pctx.fill();
+  pctx.restore();
+  scene.textures.addCanvas('palm', palm);
+
   // The edges of the screen: a soft dark frame, drawn with the canvas gradient
   // the graphics tools do not have, so the neon in the middle of the picture
   // carries instead of the screen fading out flat at its corners.
