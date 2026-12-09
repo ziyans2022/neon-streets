@@ -1531,8 +1531,10 @@ export class GameScene extends Phaser.Scene {
         // Wet streets: the car answers the wheel late and settles late, so a
         // turn carries it a little wide instead of gripping at once. Black ice
         // carries the turn even wider, so the wheel must be worked gently.
+        // Nitro grips harder than it slides, or speed reads as drifting.
         const icy = this.season === 'winter';
-        const base = icy ? Math.pow(this.gripBase, ICE_SLIP) : this.gripBase;
+        const raw = icy ? Math.pow(this.gripBase, ICE_SLIP) : this.gripBase;
+        const base = this.boosting ? Math.pow(raw, 0.7) : raw;
         const grip = 1 - Math.pow(base, dt);
         const now = this.player.body.velocity;
         this.player.setVelocity(
@@ -1548,7 +1550,10 @@ export class GameScene extends Phaser.Scene {
         this.player.rotation += this.pit.spin * dt;
       } else if (Math.hypot(v.x, v.y) > 20) {
         const turn = Phaser.Math.Angle.Wrap(Math.atan2(v.y, v.x) - this.player.rotation);
-        this.player.rotation += turn * Math.min(1, dt * this.turnRate);
+        // The wheel grips harder while the nitro burns: raw speed with the old
+        // swing rate read as the car floating off every corner.
+        const hold = this.boosting ? this.turnRate * 1.5 : this.turnRate;
+        this.player.rotation += turn * Math.min(1, dt * hold);
       }
       this.checkGarages();
       this.checkSprayShop();
@@ -7725,6 +7730,41 @@ export class GameScene extends Phaser.Scene {
       .setText(`${Math.round(away / 10)} M`)
       .setColor(`#${tint.toString(16).padStart(6, '0')}`)
       .setPosition(x, y + 18);
+
+    // The route itself, as pips along the streets: out along the car's road to
+    // the corner where the path turns, then on to the target. A driver can
+    // follow the dots junction by junction without reading the mini-map.
+    const corners = [
+      { x: p.x, y: p.y },
+      Math.abs(at.x - p.x) > Math.abs(at.y - p.y)
+        ? { x: at.x, y: p.y }
+        : { x: p.x, y: at.y },
+      at
+    ];
+    let placed = 0;
+    for (let leg = 0; leg < 2 && placed < 9; leg += 1) {
+      const from = corners[leg];
+      const to = corners[leg + 1];
+      const legLen = Math.hypot(to.x - from.x, to.y - from.y);
+      if (legLen < 10) continue;
+      const step = 130;
+      const dots = Math.min(6, Math.floor(legLen / step));
+      for (let i = 1; i <= dots && placed < 9; i += 1) {
+        const t = (i * step) / legLen;
+        const dx = from.x + (to.x - from.x) * t;
+        const dy = from.y + (to.y - from.y) * t;
+        if (Phaser.Math.Distance.Between(dx, dy, p.x, p.y) < 90) continue;
+        g.fillStyle(tint, 0.55);
+        g.fillCircle(dx, dy, 4);
+        placed += 1;
+      }
+      // The corner where the route turns gets a ring to steer for.
+      if (legLen > step * 1.2 && placed < 9) {
+        g.lineStyle(2.5, tint, 0.85);
+        g.strokeCircle(to.x, to.y, 11);
+        placed += 1;
+      }
+    }
   }
 
   // Where the prompt sits: along the bottom of the playfield, clear of the map
