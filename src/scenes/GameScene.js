@@ -4035,7 +4035,7 @@ export class GameScene extends Phaser.Scene {
     if (this.state === STATE.SETTLEMENT) return;
     const at = this.salDoor;
 
-    const ring = this.add.circle(at.x, at.y, 34).setStrokeStyle(3, 0xffd23f, 0.9).setDepth(6);
+    const ring = this.add.circle(at.x, at.y, 34).setStrokeStyle(3, 0x2bff6b, 0.9).setDepth(6);
     this.tweens.add({
       targets: ring,
       scale: 1.3,
@@ -4059,7 +4059,7 @@ export class GameScene extends Phaser.Scene {
     // The beacon: a slim column of light over the bag, seen from across the
     // city, so the job is a landmark and not a rumour.
     const beam = this.add
-      .rectangle(at.x, at.y - 34, 10, 88, 0xffd23f, 0.22)
+      .rectangle(at.x, at.y - 34, 10, 88, 0x2bff6b, 0.22)
       .setOrigin(0.5, 1)
       .setDepth(5);
     this.tweens.add({
@@ -4074,11 +4074,11 @@ export class GameScene extends Phaser.Scene {
     // The job says its own name over the corner, so the target is read on the
     // street and not only in the corner prompt.
     const label = this.add
-      .text(at.x, at.y - 58, 'PAPER BAG', {
+      .text(at.x, at.y - 58, "SAL'S BAG", {
         fontFamily: FONT,
         fontSize: '12px',
         fontStyle: '700',
-        color: '#ffd23f'
+        color: '#7cff6b'
       })
       .setOrigin(0.5)
       .setDepth(21);
@@ -4104,7 +4104,7 @@ export class GameScene extends Phaser.Scene {
     job.drop = this.randomRoadPoint(job.at, Phaser.Math.Between(SAL_AWAY[0], SAL_AWAY[1]));
     job.dropMarker = this.add
       .circle(job.drop.x, job.drop.y, 34)
-      .setStrokeStyle(3, 0xffd23f, 0.9)
+      .setStrokeStyle(3, 0xb388ff, 0.9)
       .setDepth(6);
     this.tweens.add({
       targets: job.dropMarker,
@@ -4115,9 +4115,9 @@ export class GameScene extends Phaser.Scene {
       repeat: -1,
       ease: 'Sine.inOut'
     });
-    // The drop carries its own beacon, so the hand-over is a landmark too.
+    // The drop carries its own beacon, violet: the colour of the hand-over.
     job.beam = this.add
-      .rectangle(job.drop.x, job.drop.y - 34, 10, 88, 0xffd23f, 0.22)
+      .rectangle(job.drop.x, job.drop.y - 34, 10, 88, 0xb388ff, 0.22)
       .setOrigin(0.5, 1)
       .setDepth(5);
     this.tweens.add({
@@ -4133,7 +4133,7 @@ export class GameScene extends Phaser.Scene {
         fontFamily: FONT,
         fontSize: '12px',
         fontStyle: '700',
-        color: '#ffd23f'
+        color: '#b388ff'
       })
       .setOrigin(0.5)
       .setDepth(21);
@@ -7355,8 +7355,11 @@ export class GameScene extends Phaser.Scene {
     const x = p.x + Math.cos(a) * reach;
     const y = p.y + Math.sin(a) * reach;
     const s = 9;
+    // The arrow wears the colour of the step it points at: green out to the
+    // bag, violet back to the paying ring.
+    const tint = job.stage === 'run' ? 0xb388ff : 0x7cff6b;
 
-    g.fillStyle(0xffd23f, 0.92);
+    g.fillStyle(tint, 0.92);
     g.fillTriangle(
       x + Math.cos(a) * s,
       y + Math.sin(a) * s,
@@ -7365,7 +7368,10 @@ export class GameScene extends Phaser.Scene {
       x + Math.cos(a - 2.4) * s,
       y + Math.sin(a - 2.4) * s
     );
-    this.jobMeters.setText(`${Math.round(away / 10)} M`).setPosition(x, y + 18);
+    this.jobMeters
+      .setText(`${Math.round(away / 10)} M`)
+      .setColor(`#${tint.toString(16).padStart(6, '0')}`)
+      .setPosition(x, y + 18);
   }
 
   // Where the prompt sits: along the bottom of the playfield, clear of the map
@@ -7396,7 +7402,8 @@ export class GameScene extends Phaser.Scene {
 
     const kicker = job.stage === 'run' ? 'DELIVER' : "SAL'S BAG";
     const line =
-      job.stage === 'run' ? `$${job.pay} OFF WHAT YOU OWE` : 'DRIVE ONTO THE GOLD RING';
+      job.stage === 'run' ? `$${job.pay} OFF WHAT YOU OWE` : 'DRIVE ONTO THE GREEN RING';
+    this.promptKicker.setColor(job.stage === 'run' ? '#b388ff' : '#7cff6b');
     if (this.promptKicker.text !== kicker) this.promptKicker.setText(kicker);
     if (this.promptLine.text !== line) this.promptLine.setText(line);
 
@@ -7533,8 +7540,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     // The key places of the run, each with its own mark, in the city the car is
-    // in: Sal's corner as a gold ring, the bank as a gold square, the spray shop
-    // as a magenta square and the tunnel mouth as a cyan bar.
+    // in: Sal's corner as a green house — the one place on the map with a roof —
+    // the bag's drop-off as a violet diamond, the bank as a gold square, the
+    // spray shop as a magenta square and the tunnel mouth as a cyan bar.
     const place = (x, y, draw) => {
       const mx = m.x + (x - ox) * k;
       const my = m.y + y * k;
@@ -7543,8 +7551,17 @@ export class GameScene extends Phaser.Scene {
     };
     if (this.salDoor) {
       place(this.salDoor.x, this.salDoor.y, (mx, my) => {
-        g.lineStyle(1.6, 0xffb43c, 0.95);
-        g.strokeCircle(mx, my, 3.8);
+        g.fillStyle(0x2bff6b, 0.95);
+        g.fillRect(mx - 2.6, my - 0.6, 5.2, 3.2);
+        g.fillTriangle(mx - 3.4, my - 0.4, mx, my - 3.8, mx + 3.4, my - 0.4);
+      });
+    }
+    // The violet diamond of the bag's drop-off, while the bag is in the boot.
+    if (this.job && this.job.stage === 'run' && this.job.drop) {
+      place(this.job.drop.x, this.job.drop.y, (mx, my) => {
+        g.fillStyle(0xb388ff, 0.95);
+        g.fillTriangle(mx, my - 4.6, mx + 4.6, my, mx, my + 4.6);
+        g.fillTriangle(mx, my - 4.6, mx - 4.6, my, mx, my + 4.6);
       });
     }
     (far ? (this.banks || []).slice(1) : (this.banks || []).slice(0, 1)).forEach((bank) => {
