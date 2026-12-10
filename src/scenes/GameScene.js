@@ -643,6 +643,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time, delta) {
+    // Long frames (a GC pause, a heavy draw) are clamped so a spike cannot
+    // throw the car across the road or jitter the camera.
+    delta = Math.min(delta, 34);
     this.clock += delta;
     this.checkDay();
     this.handleKeys();
@@ -776,7 +779,7 @@ export class GameScene extends Phaser.Scene {
         .image(spot.x, spot.y, 'palm')
         .setDisplaySize(d, d)
         .setRotation((hash * 1.1 + idx * 2.3) % (Math.PI * 2))
-        .setDepth(12);
+        .setDepth(8);
     });
   }
 
@@ -6273,20 +6276,25 @@ export class GameScene extends Phaser.Scene {
   }
 
   // Keeps the player centred on the playfield, with smooth velocity look-ahead
-  // so high-speed driving opens up the road ahead without scaling the HUD.
+  // so high-speed driving opens up the road ahead without scaling the HUD. The
+  // lead itself is eased, so a sudden change of speed (a shunt, a swap) shifts
+  // the view over a few frames instead of jumping it.
   followPlayer(dt, snap) {
     const cam = this.cameras.main;
     const size = this.scale.gameSize;
     const k = snap ? 1 : 1 - Math.pow(0.001, dt);
-    let leadX = 0;
-    let leadY = 0;
+    let wantX = 0;
+    let wantY = 0;
     if (!snap && !this.reduceMotion && this.player.body && !this.onFoot) {
       const lead = this.boosting ? 0.22 : 0.14;
-      leadX = Phaser.Math.Clamp(this.player.body.velocity.x * lead, -84, 84);
-      leadY = Phaser.Math.Clamp(this.player.body.velocity.y * lead, -64, 64);
+      wantX = Phaser.Math.Clamp(this.player.body.velocity.x * lead, -84, 84);
+      wantY = Phaser.Math.Clamp(this.player.body.velocity.y * lead, -64, 64);
     }
-    const tx = this.player.x + leadX - size.width / 2;
-    const ty = this.player.y + leadY - this.viewH / 2;
+    const ease = Math.min(1, dt * 5);
+    this.leadX = Phaser.Math.Linear(this.leadX || 0, wantX, ease);
+    this.leadY = Phaser.Math.Linear(this.leadY || 0, wantY, ease);
+    const tx = this.player.x + this.leadX - size.width / 2;
+    const ty = this.player.y + this.leadY - this.viewH / 2;
     cam.scrollX = Phaser.Math.Linear(cam.scrollX, tx, k);
     cam.scrollY = Phaser.Math.Linear(cam.scrollY, ty, k);
   }
