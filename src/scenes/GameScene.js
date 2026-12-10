@@ -99,6 +99,8 @@ const PIT_MIN_SPEED = 140; // the car has to be moving for it to matter
 const DEFAULT_STATION = 1; // the chase tune, until the dial is turned
 const BOOST_DRAIN = 0.55; // tank spent per second of boost
 const BOOST_RECHARGE = 0.16; // tank refilled per second of driving
+const PERK_ARMOUR_FLOOR = 0.25; // armour picks halve the bites, to this floor
+const PERK_HOLD_MS = 4000; // how long the upgrade cards wait before auto-resume
 const BOOST_MIN = 0.15; // tank needed before a burst can start
 const PED_COUNT = 12;
 const PED_SPEED = 55;
@@ -335,7 +337,7 @@ export class GameScene extends Phaser.Scene {
     // start screen at the end of it.
     this.flow = new RunFlow();
     makeTextures(this);
-    registerIcons(this, ['siren', 'pause', 'banknote', 'zap', 'volume-2', 'volume-x', 'cloud-rain', 'repeat', 'radio', 'flame', 'user', 'car', 'snowflake', 'wrench', 'book', 'x', 'check', 'megaphone', 'door-open', 'crosshair', 'rotate-ccw']);
+    registerIcons(this, ['siren', 'pause', 'banknote', 'zap', 'volume-2', 'volume-x', 'cloud-rain', 'repeat', 'radio', 'flame', 'user', 'car', 'snowflake', 'wrench', 'book', 'x', 'check', 'megaphone', 'door-open', 'crosshair', 'rotate-ccw', 'shield', 'gauge']);
     initAudio(this.sound);
 
     // The station the stereo was last left on, or the chase tune it always had.
@@ -433,6 +435,15 @@ export class GameScene extends Phaser.Scene {
     this.lastWheels = null; // where the rear wheels were last frame
     this.lastPuffAt = 0;
     this.damage = 1; // 0..1, how much of the car is still in one piece
+    // The night's roguelike perks, chosen from cards after each bag delivered.
+    // All of them live and die with this run.
+    this.perkOpen = false;
+    this.perkChoices = null;
+    this.perkRects = null;
+    this.armourMult = 1;
+    this.driftRate = DRIFT_RATE;
+    this.boostDrain = BOOST_DRAIN;
+    this.boostRecharge = BOOST_RECHARGE;
     this.lastDamagePuff = 0; // when the bonnet last smoked
     // What the run has done, for the card that is shown when it ends.
     this.runStats = { combo: 1, fastest: 0, fares: 0, cars: 0, rammed: 0, jobs: 0, lastAt: 0 };
@@ -554,7 +565,7 @@ export class GameScene extends Phaser.Scene {
 
     this.cursors = this.input.keyboard.createCursorKeys();
     this.wasd = this.input.keyboard.addKeys('W,A,S,D');
-    this.keys = this.input.keyboard.addKeys('P,R,M,N,E,H,F,Q,SPACE,ENTER,ESC,BACKSPACE');
+    this.keys = this.input.keyboard.addKeys('P,R,M,N,E,H,F,Q,SPACE,ENTER,ESC,BACKSPACE,ONE,TWO,THREE');
     this.input.on('pointerdown', this.onDown, this);
     this.input.on('pointermove', this.onMove, this);
     this.input.on('pointerup', this.onUp, this);
@@ -647,6 +658,7 @@ export class GameScene extends Phaser.Scene {
     this.drawNightLights();
     this.updateRivalMarks();
     this.drawJobMarker();
+    this.drawPerkOverlay();
     this.updateHud();
     this.updateAim();
     this.updateGarages();
@@ -1645,13 +1657,13 @@ export class GameScene extends Phaser.Scene {
     const wants = moving && !this.tyreOut() && (this.cursors.shift.isDown || this.boostHeld);
 
     if (this.boosting) {
-      this.boost = Math.max(0, this.boost - BOOST_DRAIN * dt);
+      this.boost = Math.max(0, this.boost - this.boostDrain * dt);
       if (!wants || this.boost === 0) this.boosting = false;
     } else if (wants && this.boost >= BOOST_MIN) {
       this.boosting = true;
     }
 
-    if (!this.boosting) this.boost = Math.min(1, this.boost + BOOST_RECHARGE * dt);
+    if (!this.boosting) this.boost = Math.min(1, this.boost + this.boostRecharge * dt);
     if (this.boostIcon) {
       this.boostIcon.setTint(this.boosting || this.boostHeld ? 0x7cff6b : 0x00e5ff);
     }
@@ -3565,7 +3577,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.driftOn = true;
-    this.drift += DRIFT_RATE * dt;
+    this.drift += this.driftRate * dt;
     while (this.drift - this.driftPaid >= DRIFT_PAY_STEP) {
       this.driftPaid += DRIFT_PAY_STEP;
       this.pay(DRIFT_PAY_STEP);
@@ -4454,6 +4466,8 @@ export class GameScene extends Phaser.Scene {
     this.flashGain('BAG ON BOARD');
     if (this.tutorNeeded) this.tutorSay(`BAG ON BOARD · FOLLOW THE VIOLET ARROW TO THE PAYING RING`);
     haptic('garageIn');
+    // A bag delivered earns a choice: three upgrades, this night only.
+    this.offerPerk();
   }
 
   // Handing it over pays the job off the debt, and the next bag is already on
@@ -4563,6 +4577,80 @@ export class GameScene extends Phaser.Scene {
       delay: 4000,
       duration: 700,
       onComplete: () => this.tutorText.setVisible(false)
+    });
+  }
+
+  // ---- The night's perks --------------------------------------------------
+
+  // After each bag delivered the street freezes and three upgrade cards come
+  // up: one tap or key takes one, and it lasts exactly this night.
+  offerPerk() {
+    if (this.state !== STATE.PLAYING || this.perkOpen) return;
+    const pool = [
+      { key: 'nitro', icon: 'zap', title: 'NITRO TANK', line: 'Bigger tank, slower burn' },
+      { key: 'armour', icon: 'shield', title: 'TYRE ARMOUR', line: 'Every hit bites half' },
+      { key: 'drift', icon: 'gauge', title: 'WIDE DRIFT', line: 'The meter fills faster' }
+    ];
+    Phaser.Utils.Array.Shuffle(pool);
+    this.perkChoices = pool;
+    this.perkOpen = true;
+    this.physics.pause();
+  }
+
+  pickPerk(index) {
+    const perk = this.perkChoices && this.perkChoices[index];
+    if (!perk) return;
+
+    if (perk.key === 'nitro') {
+      this.boostDrain = BOOST_DRAIN * 0.7;
+      this.boostRecharge = BOOST_RECHARGE * 1.4;
+    } else if (perk.key === 'armour') {
+      this.armourMult = Math.max(PERK_ARMOUR_FLOOR, this.armourMult / 2);
+    } else {
+      this.driftRate = DRIFT_RATE * (1 + 0.9 * Math.min(2, (this.driftPicks = (this.driftPicks || 0) + 1)));
+    }
+
+    this.perkOpen = false;
+    this.perkChoices = null;
+    if (this.perkGfx) this.perkGfx.setVisible(false);
+    this.perkIcons.forEach((o) => o.setVisible(false));
+    this.perkLabels.forEach((o) => o.setVisible(false));
+    this.perkLines.forEach((o) => o.setVisible(false));
+    this.flashGain(perk.title + ' · THIS NIGHT');
+    haptic('tick');
+    this.physics.resume();
+  }
+
+  // The three cards, drawn while the choice is open over the frozen street.
+  drawPerkOverlay() {
+    const g = this.perkGfx;
+    if (!g || !this.perkOpen || !this.perkChoices) return;
+    const size = this.scale.gameSize;
+    const w = size.width;
+    const mid = this.viewH / 2;
+    const cardW = Math.min(110, (w - 66) / 3);
+    const cardH = 122;
+    const gap = 14;
+    const total = cardW * 3 + gap * 2;
+    const x0 = (w - total) / 2;
+    const y = mid - cardH / 2 - 8;
+
+    g.clear();
+    g.fillStyle(0x070a12, 0.78);
+    g.fillRect(0, 0, w, this.viewH);
+
+    this.perkTitle.setText('PICK ONE · THIS NIGHT ONLY').setPosition(w / 2, y - 30);
+    this.perkRects = [];
+    this.perkChoices.forEach((perk, i) => {
+      const x = x0 + i * (cardW + gap);
+      g.fillStyle(PALETTE.ground, 0.94);
+      g.fillRoundedRect(x, y, cardW, cardH, 10);
+      g.lineStyle(2, 0x00e5ff, 0.6);
+      g.strokeRoundedRect(x, y, cardW, cardH, 10);
+      this.perkRects.push({ x, y, w: cardW, h: cardH });
+      this.perkIcons[i].setTexture('icon-' + perk.icon).setPosition(x + cardW / 2, y + 26).setVisible(true);
+      this.perkLabels[i].setText(perk.title).setPosition(x + cardW / 2, y + 52).setVisible(true);
+      this.perkLines[i].setText(perk.line).setPosition(x + cardW / 2, y + cardH - 28).setVisible(true);
     });
   }
 
@@ -5881,6 +5969,14 @@ export class GameScene extends Phaser.Scene {
 
   handleKeys() {
     const pressed = Phaser.Input.Keyboard.JustDown;
+    // The perk choice is its own screen: 1, 2 or 3 takes a card, and nothing
+    // else is read while it is up.
+    if (this.perkOpen) {
+      if (pressed(this.keys.ONE)) this.pickPerk(0);
+      else if (pressed(this.keys.TWO)) this.pickPerk(1);
+      else if (pressed(this.keys.THREE)) this.pickPerk(2);
+      return;
+    }
     // The sheet of past runs is its own screen: Escape closes it, and nothing
     // else is read while it is up.
     if (this.runsOpen) {
@@ -5923,6 +6019,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   onDown(pointer) {
+    // The perk choice is its own screen: a tap on a card takes it, and the
+    // street stays frozen until one is taken.
+    if (this.perkOpen) {
+      const i = this.perkRects
+        ? this.perkRects.findIndex(
+            (r) =>
+              pointer.x >= r.x &&
+              pointer.x <= r.x + r.w &&
+              pointer.y >= r.y &&
+              pointer.y <= r.y + r.h
+          )
+        : -1;
+      if (i >= 0) this.pickPerk(i);
+      return;
+    }
     // The sheet of past runs is its own screen: any tap closes it, and nothing
     // else is read while it is up.
     if (this.runsOpen) {
@@ -6240,6 +6351,33 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(101)
       .setVisible(false);
+    // The perk choice: a dark wash over the street, three cards, a title line.
+    this.perkGfx = this.add.graphics().setScrollFactor(0).setDepth(120).setVisible(false);
+    this.perkTitle = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '17px', fontStyle: '700', color: '#00e5ff' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(121)
+      .setVisible(false);
+    this.perkIcons = [0, 1, 2].map(() =>
+      this.add.image(0, 0, 'icon-zap').setDisplaySize(24, 24).setScrollFactor(0).setDepth(121).setVisible(false)
+    );
+    this.perkLabels = [0, 1, 2].map(() =>
+      this.add
+        .text(0, 0, '', { fontFamily: FONT, fontSize: '11px', fontStyle: '700', color: '#f2f4f8' })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(121)
+        .setVisible(false)
+    );
+    this.perkLines = [0, 1, 2].map(() =>
+      this.add
+        .text(0, 0, '', { fontFamily: FONT, fontSize: '9px', color: '#9aa0ad', align: 'center', wordWrap: { width: 96 } })
+        .setOrigin(0.5, 0)
+        .setScrollFactor(0)
+        .setDepth(121)
+        .setVisible(false)
+    );
     // The clean-ride tag: green, beside the takings, flashing for two seconds
     // when a fare with no hit on the way pays its bonus.
     this.cleanText = this.add
@@ -7811,6 +7949,8 @@ export class GameScene extends Phaser.Scene {
   // nothing left of it the car stops where it stands and the run is over.
   damageCar(amount, why = '') {
     if (this.state !== STATE.PLAYING) return;
+    // Tyre armour, a perk of the night: every bite comes in half, stacking.
+    amount *= this.armourMult;
     if (why) this.flashHurt(why);
     // A bite taken while a fare is in the car spoils that fare's clean ride.
     if (this.fare && this.fare.stage === 'carrying') this.fare.clean = false;
