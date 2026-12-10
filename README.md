@@ -33,6 +33,18 @@ the car gives up ("Wrecked").
   damage; your own garage at the bottom corner also swaps cars, repaints them
   and repairs fully.
 
+## Perk cards: the night's roguelike
+
+Every bag delivered freezes the street and offers a choice of three upgrade
+cards — tap one, or press 1 / 2 / 3. The perk lasts exactly this night and is
+gone when the run ends; the next bag offers the choice again.
+
+- **NITRO TANK** — the tank burns 30% slower and refills 40% faster.
+- **TYRE ARMOUR** — every bite of damage comes in half; picking it again
+  stacks, down to a floor of a quarter.
+- **WIDE DRIFT** — the drift meter fills much faster; two picks approach
+  triple speed.
+
 ## The police
 
 The first car comes out at thirty seconds, and one more joins every twenty
