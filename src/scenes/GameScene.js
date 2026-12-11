@@ -5,7 +5,7 @@
 import { registerIcons } from '../icons.js';
 import { haptic } from '../haptics.js';
 import { makeTextures, PALETTE, PED_VARIANTS, TRAFFIC_TINTS } from '../textures.js';
-import { loadBest, saveBest, loadCarChoice, saveCarChoice, loadStation, saveStation, loadPaints, savePaints, loadRuns, saveRuns, loadReduceMotion, saveReduceMotion, dailyChallenge, loadChallenge, saveChallenge, loadTutor, saveTutor } from '../best.js';
+import { loadBest, saveBest, loadCarChoice, saveCarChoice, loadStation, saveStation, loadPaints, savePaints, loadRuns, saveRuns, loadReduceMotion, saveReduceMotion, dailyChallenge, loadChallenge, saveChallenge, loadTutor, saveTutor, loadGuide, saveGuide } from '../best.js';
 import { RunFlow, STATE } from '../fsm.js';
 import {
   initAudio,
@@ -294,6 +294,102 @@ const TRAIN_HALF = 28; // half the width of the widest vehicle across the rails
 const RAIL_HIT = 34; // this near the rails, the car is on the track
 const FONT = '-apple-system, system-ui, sans-serif';
 
+// ---- The how-to-play sheet's words --------------------------------------
+// The sheet is a static explainer, but its figures are read from the same
+// constants the street pays from, so it cannot quietly drift out of step with
+// the run. Chinese is the body; the game's English terms stay as they are.
+const GUIDE_LATE_PAY = Math.round((DELIVERY_BOX + DELIVERY_PAY) / 2);
+
+const GUIDE_START_ROWS = [
+  { kind: 'h', text: '目标' },
+  {
+    kind: 'p',
+    text: `欠 Sal $${SAL_DEBT}。把债还清就赢；被警察抓到 = BUSTED，车毁 = WRECKED。`
+  },
+  { kind: 'h', text: '第一步' },
+  {
+    kind: 'p',
+    text:
+      '跟绿色箭头到绿圈，减速停下拿 Sal 的包；再跟紫色箭头到紫圈送达。' +
+      '送达后三选一强化卡：点一张，或按 1 / 2 / 3。'
+  },
+  { kind: 'h', text: '操作' },
+  {
+    kind: 'p',
+    text: '手机：左摇杆开车；右侧按钮是加速 / 氮气、喇叭、车门、换车。'
+  },
+  {
+    kind: 'p',
+    text:
+      '桌面：WASD / 方向键 · Space 手刹 · Shift 氮气 · E 换车 · F 下车 · ' +
+      'Q 换弹 · P 暂停 · M 静音 · R 重开。'
+  },
+  { kind: 'h', text: '警察' },
+  {
+    kind: 'p',
+    text: `星星越多，警察越多。躲进车库可以降星；喷漆店 $${SPRAY_COST} 清空全部星。`
+  },
+  { kind: 'h', text: '步行' },
+  {
+    kind: 'p',
+    text:
+      'F 或车门按钮下车。摇杆 / 方向键走路，鼠标 / 手指瞄准，' +
+      'Space 开枪，Q 换弹，E 回车上。'
+  }
+];
+
+const GUIDE_MONEY_INTRO = '每一笔收入都先还 Sal 的债。Sal 的包是主线，其余是外快：';
+
+const GUIDE_MONEY_ITEMS = [
+  {
+    title: 'Sal 的包 · 主线',
+    body:
+      `首单 $${SAL_PAY}，之后每单 +$${SAL_PAY_STEP}。` +
+      '跟绿圈取包、紫圈送达；每次送完还能三选一强化卡。'
+  },
+  {
+    title: '出租车载客',
+    body:
+      `慢速停在乘客旁接人：车费 $${FARE_PAY} + 小费最高 $${FARE_TIP} + ` +
+      `无碰撞奖励 $${FARE_CLEAN_BONUS}。`
+  },
+  {
+    title: '外卖',
+    body:
+      `餐盒费 $${DELIVERY_BOX} + 热乎送达 $${DELIVERY_PAY}；` +
+      `迟到减半（共 $${GUIDE_LATE_PAY}），凉了只剩餐盒费 $${DELIVERY_BOX}；` +
+      `先于 rival courier 送达再 +$${DELIVERY_BONUS}。`
+  },
+  {
+    title: '银行金库',
+    body: `在门口停满 ${BANK_HOLD_MS / 1000} 秒得 $${BANK_PAY}，但会招来全城警察。`
+  },
+  {
+    title: '街上现金包',
+    body:
+      `每个 $${CASH_VALUE}；${COMBO_WINDOW_MS / 1000} 秒内连续捡，` +
+      `连击最高 ×${COMBO_MAX}。`
+  },
+  {
+    title: '险些擦车 · near miss',
+    body: `贴着 civilian 车擦过但不碰撞：$${NEAR_MISS_PAY}。`
+  },
+  {
+    title: '漂移',
+    body: `高速漂移，把计量表攒满一段：$${DRIFT_PAY_STEP}。`
+  },
+  {
+    title: '喷漆店 · 花钱保命',
+    body: `花 $${SPRAY_COST} 清空全部星，之后关门 ${SPRAY_SHUT_MS / 1000} 秒。`
+  },
+  {
+    title: '车库 · 躲藏修车',
+    body:
+      `躲进车库 ${GARAGE_HIDE_MS / 1000} 秒：降 1 星、修 ${GARAGE_REPAIR * 100}% 车损；` +
+      '自家车库还能换车、改色、修满。'
+  }
+];
+
 // Centre line of road i. Road i runs along x = roadCentre(i) and along y = roadCentre(i).
 const roadCentre = (i) => i * (BLOCK + ROAD) + ROAD / 2;
 
@@ -449,6 +545,11 @@ export class GameScene extends Phaser.Scene {
     this.runStats = { combo: 1, fastest: 0, fares: 0, cars: 0, rammed: 0, jobs: 0, lastAt: 0 };
     this.runs = loadRuns(); // the last few runs, for the sheet on the start screen
     this.runsOpen = false; // that sheet is up
+    // The how-to-play sheet is a screen inside Ready/Paused, not a new state:
+    // a flag like runsOpen, with its own page number and the screen it came from.
+    this.guideOpen = false;
+    this.guidePage = 0;
+    this.guideFrom = null;
     this.hornHeld = false; // a finger is on the horn button
     this.hornBtnId = null;
     this.nextHonkAt = 0; // a held horn sounds again at this
@@ -617,6 +718,11 @@ export class GameScene extends Phaser.Scene {
       '',
       { text: this.bestLine(), isNew: false }
     );
+
+    // A fresh device gets the how-to-play sheet once, over the start screen.
+    // A run restarted from pause or the end card does not: that player has
+    // already been here.
+    if (!(data && data.play) && !loadGuide()) this.openGuide('start');
 
     // A run started over from the pause screen comes straight back in play,
     // with the car that was in hand still waiting for it.
@@ -4489,8 +4595,11 @@ export class GameScene extends Phaser.Scene {
     }
     this.runStats.jobs += 1;
     this.jobPay = job.pay + SAL_PAY_STEP;
-    // A bag delivered is the tutorial passed: the hints never come back.
-    if (this.tutorNeeded) {
+    // A bag delivered is the tutorial passed: the hints never come back. The
+    // one closing line points at the other work, and rides this same first
+    // night, so a player who has seen the tutor is never told it twice.
+    const firstBag = this.tutorNeeded;
+    if (firstBag) {
       this.tutorNeeded = false;
       saveTutor();
       this.tutorText.setVisible(false);
@@ -4499,6 +4608,7 @@ export class GameScene extends Phaser.Scene {
     playCash();
     this.pay(job.pay);
     this.spawnJob();
+    if (firstBag) this.tutorSay('MORE WAYS · 出租车 / 外卖 / 现金包', true);
   }
 
   // Stopping at the corner takes the bag; reaching the drop-off hands it over.
@@ -4568,9 +4678,10 @@ export class GameScene extends Phaser.Scene {
 
   // The tutor's one line: cyan over the street, held four seconds, then gone.
   // Saying the same line again just holds it, so a hint that stays true does
-  // not flicker.
-  tutorSay(text) {
-    if (!this.tutorText || !this.tutorNeeded) return;
+  // not flicker. `force` is for the one closing hint that has to outlive the
+  // flag being switched off as the first bag is paid.
+  tutorSay(text, force = false) {
+    if (!this.tutorText || (!this.tutorNeeded && !force)) return;
     this.tweens.killTweensOf(this.tutorText);
     if (this.tutorText.text === text && this.tutorText.visible) return;
     this.tutorText.setText(text).setVisible(true).setAlpha(1);
@@ -5701,6 +5812,7 @@ export class GameScene extends Phaser.Scene {
   endRun(title, note, won = false) {
     if (this.state !== STATE.PLAYING) return;
     this.state = STATE.SETTLEMENT;
+    this.refreshGuideEntries();
     this.physics.pause();
     stopEngine();
     this.resetStick();
@@ -5869,6 +5981,7 @@ export class GameScene extends Phaser.Scene {
   // Ready → Playing: the start screen goes and the night begins.
   start() {
     this.state = STATE.PLAYING;
+    this.refreshGuideEntries();
     this.clearOverlay();
     this.hideRecordToast();
     this.drawControls();
@@ -5883,6 +5996,7 @@ export class GameScene extends Phaser.Scene {
   // Playing ⇄ Paused, and nothing else: a tap or key on the start screen or the
   // end card never pauses a run that is not being driven.
   togglePause() {
+    if (this.guideOpen) return;
     if (this.state === STATE.PLAYING) {
       this.state = STATE.PAUSED;
       this.physics.pause();
@@ -5900,11 +6014,13 @@ export class GameScene extends Phaser.Scene {
     } else if (this.state === STATE.PAUSED) {
       this.resume();
     }
+    this.refreshGuideEntries();
   }
 
   // Paused → Playing.
   resume() {
     this.state = STATE.PLAYING;
+    this.refreshGuideEntries();
     this.physics.resume();
     this.clearOverlay();
     this.drawControls();
@@ -5957,6 +6073,7 @@ export class GameScene extends Phaser.Scene {
 
   // Space, Enter or a tap moves on from the start, pause and settlement screens.
   confirm() {
+    if (this.guideOpen) return;
     if (this.state === STATE.READY) this.start();
     else if (this.state === STATE.PAUSED) this.resume();
     else if (this.state === STATE.SETTLEMENT) this.tryRestart();
@@ -5972,6 +6089,17 @@ export class GameScene extends Phaser.Scene {
 
   handleKeys() {
     const pressed = Phaser.Input.Keyboard.JustDown;
+    // The how-to-play sheet is the top screen: Escape closes it, 1/2 or the
+    // arrows switch pages, and Space/Enter must not start or resume the run
+    // underneath. Everything else is left unread while it is up.
+    if (this.guideOpen) {
+      if (pressed(this.keys.ESC)) this.closeGuide();
+      else if (pressed(this.keys.ONE)) this.setGuidePage(0);
+      else if (pressed(this.keys.TWO)) this.setGuidePage(1);
+      else if (pressed(this.cursors.left)) this.setGuidePage(0);
+      else if (pressed(this.cursors.right)) this.setGuidePage(1);
+      return;
+    }
     // The perk choice is its own screen: 1, 2 or 3 takes a card, and nothing
     // else is read while it is up.
     if (this.perkOpen) {
@@ -6022,6 +6150,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   onDown(pointer) {
+    // The how-to-play sheet is the top screen: only its own close, tab and
+    // page controls are read. A tap on the blank sheet deliberately does
+    // nothing; it must not fall through to the start/resume confirm below.
+    if (this.guideOpen) {
+      this.onGuideTap(pointer);
+      return;
+    }
     // The perk choice is its own screen: a tap on a card takes it, and the
     // street stays frozen until one is taken.
     if (this.perkOpen) {
@@ -6050,6 +6185,12 @@ export class GameScene extends Phaser.Scene {
       this.closeRuns();
       return;
     }
+    // The how-to-play button on the start screen opens its sheet and nothing
+    // else: the tap must not reach the confirm at the bottom of this handler.
+    if (this.state === STATE.READY && this.isHowButton(pointer)) {
+      this.openGuide('start');
+      return;
+    }
     if (this.isPauseButton(pointer)) {
       this.togglePause();
       return;
@@ -6074,6 +6215,12 @@ export class GameScene extends Phaser.Scene {
       (this.state === STATE.READY || this.state === STATE.SETTLEMENT) &&
       this.onCarCard(pointer)
     ) {
+      return;
+    }
+    // The pause screen's guide pill opens the sheet and leaves the run paused;
+    // it is read before the restart, motion and resume hits underneath it.
+    if (this.state === STATE.PAUSED && this.isPauseGuide(pointer)) {
+      this.openGuide('pause');
       return;
     }
     // A tap on the restart line starts the run over and leaves the paused one
@@ -6144,6 +6291,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   onUp(pointer) {
+    // A finger leaving the guide sheet is not a run start, a book hold or a
+    // driving control. The close path clears any hold it could have inherited.
+    if (this.guideOpen) return;
     if (pointer.id === this.joyId) this.resetStick();
     if (pointer.id === this.boostBtnId) this.releaseBoost();
     if (pointer.id === this.hornBtnId) this.releaseHorn();
@@ -6709,6 +6859,7 @@ export class GameScene extends Phaser.Scene {
     this.buildSummary();
     this.buildCarRow();
     this.buildRuns();
+    this.buildGuide();
 
     // The toast for a run that beats the best: a short gold word at the top of
     // the screen, over the end card and under nothing else.
@@ -7096,6 +7247,7 @@ export class GameScene extends Phaser.Scene {
     this.runsClose.setVisible(true);
     this.bookIcon.setVisible(false);
     this.paintRuns();
+    this.refreshGuideEntries();
     haptic('tick');
   }
 
@@ -7116,11 +7268,19 @@ export class GameScene extends Phaser.Scene {
     this.runsTotal.setVisible(false);
     // The book is only ever on the start screen, and only while the sheet is shut.
     this.bookIcon.setVisible(this.state === STATE.READY);
+    this.refreshGuideEntries();
   }
 
   // A finger kept on the book, or Backspace held down, asks about clearing the
   // sheet. A plain tap never gets here: that only opens the sheet.
   checkHolds() {
+    // A sheet of any kind owns the screen: a held Backspace or book must not
+    // open the runs sheet behind the guide.
+    if (this.guideOpen) {
+      this.keyHoldAt = 0;
+      this.bookHoldId = null;
+      return;
+    }
     const holdingKey = this.state === STATE.READY && !this.runsOpen && this.keys.BACKSPACE.isDown;
     if (holdingKey) {
       if (!this.keyHoldAt) this.keyHoldAt = this.clock;
@@ -7249,6 +7409,398 @@ export class GameScene extends Phaser.Scene {
       .setText(`${runs.length} runs · $${total} · $${Math.round(total / runs.length)} a run`)
       .setPosition(left, top + runs.length * rowH + 22)
       .setVisible(true);
+  }
+
+  // ---- The how-to-play sheet ---------------------------------------------
+
+  // Built once, like the runs sheet: a full-screen sheet with a header, two
+  // pages, a close cross and a next-page pill. The entry buttons live on the
+  // start and pause screens; the sheet itself sits over both of them.
+  buildGuide() {
+    this.guideGfx = this.add.graphics().setScrollFactor(0).setDepth(140).setVisible(false);
+    this.guideTitle = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '26px', fontStyle: '700', color: '#f2f4f8' })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(141)
+      .setVisible(false);
+    this.guideClose = this.add
+      .image(0, 0, 'icon-x')
+      .setDisplaySize(24, 24)
+      .setTint(0x00e5ff)
+      .setScrollFactor(0)
+      .setDepth(141)
+      .setVisible(false);
+    this.guideCloseText = this.add
+      .text(0, 0, '关闭', { fontFamily: FONT, fontSize: '13px', fontStyle: '600', color: '#9aa0ad' })
+      .setOrigin(1, 0.5)
+      .setScrollFactor(0)
+      .setDepth(141)
+      .setVisible(false);
+
+    // The two page tabs are buttons in their own right, each a full thumb.
+    this.guideTabTexts = ['① 新手上路', '② 赚钱方式'].map((label) =>
+      this.add
+        .text(0, 0, label, { fontFamily: FONT, fontSize: '15px', fontStyle: '700', color: '#f2f4f8' })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(141)
+        .setVisible(false)
+    );
+
+    // One pool of lines for both pages. The money page needs nineteen (an
+    // intro plus a title and a body for each way to earn); the spare slots are
+    // simply left hidden.
+    this.guideRows = [];
+    for (let i = 0; i < 24; i += 1) {
+      this.guideRows.push(
+        this.add
+          .text(0, 0, '', { fontFamily: FONT, fontSize: '15px' })
+          .setOrigin(0, 0)
+          .setScrollFactor(0)
+          .setDepth(142)
+          .setVisible(false)
+      );
+    }
+
+    this.guideFoot = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '13px', fontStyle: '500', color: '#9aa0ad' })
+      .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(142)
+      .setVisible(false);
+    this.guideNext = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: '#00e5ff' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(142)
+      .setVisible(false);
+
+    // The start-screen pill: a neon outline in the empty top-left corner,
+    // clear of the title, start hint, record, challenge and the three cars.
+    this.howGfx = this.add.graphics().setScrollFactor(0).setDepth(110).setVisible(false);
+    this.howText = this.add
+      .text(0, 0, '新手引导 · HOW TO PLAY', {
+        fontFamily: FONT,
+        fontSize: '14px',
+        fontStyle: '700',
+        color: '#00e5ff'
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(111)
+      .setVisible(false);
+
+    // The pause-screen entry sits under restart and Reduce motion, so it can
+    // never be mistaken for either of them.
+    this.pauseGuideGfx = this.add.graphics().setScrollFactor(0).setDepth(110).setVisible(false);
+    this.pauseGuideText = this.add
+      .text(0, 0, '新手引导 · HOW TO PLAY', {
+        fontFamily: FONT,
+        fontSize: '14px',
+        fontStyle: '700',
+        color: '#00e5ff'
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(111)
+      .setVisible(false);
+  }
+
+  // The two entry pills are drawn on layout, but which one is on is a fact
+  // about the screen state: the start pill only in Ready with no sheet over
+  // it, the pause pill only while paused. The key keeps this off the frame
+  // path until one of those facts actually changes.
+  guideEntryKeyFor() {
+    return `${this.state}|${this.runsOpen ? 1 : 0}|${this.guideOpen ? 1 : 0}`;
+  }
+
+  refreshGuideEntries() {
+    if (!this.howGfx) return;
+    if (this.guideEntryKey === this.guideEntryKeyFor()) return;
+    this.paintGuideEntries();
+  }
+
+  paintGuideEntries() {
+    if (!this.howGfx) return;
+    const w = this.scale.gameSize.width;
+
+    // A thumb-sized pill that hugs the top-left corner. It is above the
+    // overlay wash and below the sheet, and clears the title block by a wide
+    // margin on both a phone and a desktop window.
+    const startW = Math.min(222, w - 32);
+    this.howRect = { x: 16, y: 54, w: startW, h: 44 };
+    this.howText.setPosition(16 + startW / 2, 76);
+    this.drawGuidePill(this.howGfx, this.howRect);
+
+    const pauseW = Math.min(236, w - 32);
+    this.pauseGuideRect = { x: (w - pauseW) / 2, y: this.viewH / 2 + 156, w: pauseW, h: 44 };
+    this.pauseGuideText.setPosition(w / 2, this.pauseGuideRect.y + 22);
+    this.drawGuidePill(this.pauseGuideGfx, this.pauseGuideRect);
+
+    const onStart = this.state === STATE.READY && !this.runsOpen && !this.guideOpen;
+    const onPause = this.state === STATE.PAUSED && !this.guideOpen;
+    this.howGfx.setVisible(onStart);
+    this.howText.setVisible(onStart);
+    this.pauseGuideGfx.setVisible(onPause);
+    this.pauseGuideText.setVisible(onPause);
+    this.guideEntryKey = this.guideEntryKeyFor();
+  }
+
+  // A pill that reads as a button rather than a label: a dark fill, a bright
+  // cyan edge and a faint wider rim so it still carries against the neon street.
+  drawGuidePill(g, r) {
+    g.clear();
+    // Solid, so the HUD marks behind the pill never bleed through it.
+    g.fillStyle(PALETTE.ground, 0.94);
+    g.fillRoundedRect(r.x, r.y, r.w, r.h, 22);
+    g.fillStyle(0x00e5ff, 0.1);
+    g.fillRoundedRect(r.x, r.y, r.w, r.h, 22);
+    g.lineStyle(3, 0x00e5ff, 0.16);
+    g.strokeRoundedRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 25);
+    g.lineStyle(2, 0x00e5ff, 1);
+    g.strokeRoundedRect(r.x, r.y, r.w, r.h, 22);
+  }
+
+  guideTapIn(pointer, r) {
+    return Boolean(r) && pointer.x >= r.x && pointer.x <= r.x + r.w && pointer.y >= r.y && pointer.y <= r.y + r.h;
+  }
+
+  isHowButton(pointer) {
+    return this.howGfx.visible && this.guideTapIn(pointer, this.howRect);
+  }
+
+  isPauseGuide(pointer) {
+    return this.pauseGuideGfx.visible && this.guideTapIn(pointer, this.pauseGuideRect);
+  }
+
+  isGuideClose(pointer) {
+    return this.guideTapIn(pointer, this.guideCloseRect);
+  }
+
+  guideTabAt(pointer) {
+    if (!this.guideTabRects) return -1;
+    return this.guideTabRects.findIndex((r) => this.guideTapIn(pointer, r));
+  }
+
+  isGuideNext(pointer) {
+    return this.guideTapIn(pointer, this.guideNextRect);
+  }
+
+  openGuide(from) {
+    if (this.guideOpen) return;
+    this.guideOpen = true;
+    this.guideFrom = from;
+    this.guidePage = 0;
+    // A hold that was already in progress must not be armed under the sheet.
+    this.bookHoldId = null;
+    this.keyHoldAt = 0;
+    this.guideEntryKey = '';
+    this.paintGuide();
+    this.paintGuideEntries();
+    haptic('tick');
+  }
+
+  closeGuide() {
+    if (!this.guideOpen) return;
+    this.guideOpen = false;
+    this.guideFrom = null;
+    // Closed once is seen: a returning player gets the buttons, not the pop-up.
+    saveGuide();
+    this.setGuideVisible(false);
+    this.guideEntryKey = '';
+    this.paintGuideEntries();
+    haptic('tick');
+  }
+
+  setGuidePage(page) {
+    const next = page === 1 ? 1 : 0;
+    if (!this.guideOpen || next === this.guidePage) return;
+    this.guidePage = next;
+    this.paintGuide();
+    haptic('tick');
+  }
+
+  // Only the controls named here dismiss or change the sheet. A tap on the
+  // blank page is swallowed by the guard in onDown and does nothing at all.
+  onGuideTap(pointer) {
+    if (this.isGuideClose(pointer)) {
+      this.closeGuide();
+      return;
+    }
+    const tab = this.guideTabAt(pointer);
+    if (tab >= 0) {
+      this.setGuidePage(tab);
+      return;
+    }
+    if (this.isGuideNext(pointer)) this.setGuidePage(this.guidePage === 0 ? 1 : 0);
+  }
+
+  setGuideVisible(on) {
+    this.guideGfx.setVisible(on);
+    this.guideTitle.setVisible(on);
+    this.guideClose.setVisible(on);
+    this.guideCloseText.setVisible(on);
+    this.guideTabTexts.forEach((text) => text.setVisible(on));
+    this.guideFoot.setVisible(on);
+    this.guideNext.setVisible(on);
+    if (!on) this.guideRows.forEach((text) => text.setVisible(false));
+  }
+
+  paintGuide() {
+    if (!this.guideGfx) return;
+    const w = this.scale.gameSize.width;
+    const h = this.scale.gameSize.height;
+    const margin = w < 480 ? 16 : 32;
+    const contentW = Math.min(w - margin * 2, 680);
+    const contentX = (w - contentW) / 2;
+    const right = contentX + contentW;
+    const titleSize = w < 480 ? 22 : 30;
+    const tabY = 66;
+    const tabH = 44;
+    const tabGap = 8;
+    const tabW = (contentW - tabGap) / 2;
+    const top = 122;
+    const limit = h - 78;
+
+    this.setGuideVisible(true);
+
+    const g = this.guideGfx;
+    g.clear();
+    // The same full-screen dark sheet as the runs sheet, just a shade more
+    // solid because this one has far more words on it.
+    g.fillStyle(PALETTE.ground, 1);
+    g.fillRect(0, 0, w, h);
+    g.fillStyle(0x00e5ff, 0.04);
+    g.fillRect(0, 0, w, 118);
+    g.lineStyle(1, 0x00e5ff, 0.18);
+    g.lineBetween(contentX, 56, right, 56);
+
+    this.guideTitle
+      .setText('新手引导 · HOW TO PLAY')
+      .setStyle({
+        fontFamily: FONT,
+        fontSize: `${titleSize}px`,
+        fontStyle: '700',
+        color: '#f2f4f8'
+      })
+      .setPosition(contentX, 30);
+
+    // The cross, with its word beside it, so the way out is never a guess. On
+    // a very narrow phone the word gives way rather than colliding with the
+    // title; the cross and its full hit area always stay.
+    this.guideClose.setPosition(right - 12, 30);
+    const closeWordX = right - 34;
+    this.guideCloseText.setPosition(closeWordX, 30);
+    this.guideCloseText.setVisible(contentX + this.guideTitle.width < closeWordX - 18);
+    this.guideCloseRect = { x: right - 64, y: 8, w: 64, h: 44 };
+
+    this.guideTabRects = [];
+    const tabLabels = ['① 新手上路', '② 赚钱方式'];
+    for (let i = 0; i < 2; i += 1) {
+      const x = contentX + i * (tabW + tabGap);
+      const active = i === this.guidePage;
+      this.guideTabRects.push({ x, y: tabY, w: tabW, h: tabH });
+      g.fillStyle(active ? 0x00e5ff : PALETTE.road, 0.92);
+      g.fillRoundedRect(x, tabY, tabW, tabH, 12);
+      g.lineStyle(active ? 2 : 1.5, active ? 0x00e5ff : 0x39405a, active ? 1 : 0.9);
+      g.strokeRoundedRect(x, tabY, tabW, tabH, 12);
+      this.guideTabTexts[i]
+        .setText(tabLabels[i])
+        .setColor(active ? '#071018' : '#f2f4f8')
+        .setPosition(x + tabW / 2, tabY + tabH / 2);
+    }
+
+    // The footer: the keyboard hint on the left, the page turn on the right.
+    g.lineStyle(1, 0x2f3850, 0.9);
+    g.lineBetween(contentX, h - 68, right, h - 68);
+    this.guideFoot.setText('点页签切换 · Esc 关闭').setPosition(contentX, h - 36);
+
+    const nextW = 104;
+    this.guideNextRect = { x: right - nextW, y: h - 60, w: nextW, h: 44 };
+    g.fillStyle(PALETTE.road, 0.92);
+    g.fillRoundedRect(this.guideNextRect.x, this.guideNextRect.y, nextW, 44, 12);
+    g.lineStyle(1.5, 0x00e5ff, 0.9);
+    g.strokeRoundedRect(this.guideNextRect.x, this.guideNextRect.y, nextW, 44, 12);
+    this.guideNext
+      .setText(this.guidePage === 0 ? '下一页 →' : '← 上一页')
+      .setPosition(right - nextW / 2, h - 38);
+
+    // The sheet must fit one screen. The content is already short enough at
+    // the base size on a 390x844 phone and a desktop; the extra passes only
+    // tighten the type for unusually short windows rather than ever scrolling.
+    const twoCols = this.guidePage === 1 && contentW >= 560;
+    const base = h >= 760 ? 15 : h >= 620 ? 14 : 13;
+    let size = base;
+    for (let pass = 0; pass < 4; pass += 1) {
+      if (this.layoutGuideRows(size, contentX, contentW, top, twoCols) <= limit) break;
+      size -= 1;
+    }
+  }
+
+  // Reuses the one pool of text lines. Every line is measured after it wraps,
+  // and the next is placed under it, so a long Chinese body never overlaps the
+  // one below. On a wide window the money page splits into two columns instead
+  // of growing taller than the footer.
+  layoutGuideRows(size, x, width, top, twoCols) {
+    let used = 0;
+    this.guideRows.forEach((text) => text.setVisible(false));
+
+    const take = (kind, text, tx, tw, ty) => {
+      const line = this.guideRows[used];
+      used += 1;
+      const color =
+        kind === 'h' ? '#00e5ff' : kind === 'i' ? '#ffd23f' : kind === 'intro' ? '#9aa0ad' : '#f2f4f8';
+      const weight = kind === 'p' || kind === 'intro' ? '500' : '700';
+      line
+        .setStyle({
+          fontFamily: FONT,
+          fontSize: `${size}px`,
+          fontStyle: weight,
+          color,
+          align: 'left',
+          wordWrap: { width: tw, useAdvancedWrap: true }
+        })
+        .setLineSpacing(kind === 'p' || kind === 'intro' ? 2 : 0)
+        .setText(text)
+        .setPosition(tx, ty)
+        .setVisible(true);
+      return line.height;
+    };
+
+    const gap = size <= 13 ? 4 : 6;
+    if (this.guidePage === 0) {
+      let y = top;
+      GUIDE_START_ROWS.forEach((row, index) => {
+        if (row.kind === 'h' && index > 0) y += gap + 2;
+        y += take(row.kind, row.text, x, width, y) + (row.kind === 'h' ? 2 : gap);
+      });
+      return y - gap;
+    }
+
+    let y = top;
+    y += take('intro', GUIDE_MONEY_INTRO, x, width, y) + gap + 4;
+    if (twoCols) {
+      const colGap = 24;
+      const colW = (width - colGap) / 2;
+      const split = Math.ceil(GUIDE_MONEY_ITEMS.length / 2);
+      const colY = [y, y];
+      GUIDE_MONEY_ITEMS.forEach((item, index) => {
+        const col = index < split ? 0 : 1;
+        const cx = x + col * (colW + colGap);
+        let cy = colY[col];
+        cy += take('i', `▸ ${item.title}`, cx, colW, cy) + 1;
+        cy += take('p', item.body, cx, colW, cy) + gap + 2;
+        colY[col] = cy;
+      });
+      return Math.max(colY[0], colY[1]) - gap;
+    }
+
+    GUIDE_MONEY_ITEMS.forEach((item) => {
+      y += take('i', `▸ ${item.title}`, x, width, y) + 1;
+      y += take('p', item.body, x, width, y) + gap + 2;
+    });
+    return y - gap;
   }
 
   // ---- The car to take out -----------------------------------------------
@@ -7455,6 +8007,11 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.drawControls();
+
+    // The entry pills are placed here; the sheet, if it is up, is reflowed to
+    // the new panel rather than keeping the old phone or window's measurements.
+    this.paintGuideEntries();
+    if (this.guideOpen) this.paintGuide();
   }
 
   setOverlay(title, hint, detail, record = null) {
@@ -7598,6 +8155,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   updateHud() {
+    // The two guide pills belong to the start and pause screens, so their
+    // visibility is settled here even when the rest of the HUD is off.
+    this.refreshGuideEntries();
     // The numbers live only once the night has started: the start screen keeps
     // its own words and the plate behind them stays quiet until then.
     const hudOn = this.state !== STATE.READY;
