@@ -258,3 +258,26 @@ export function saveTutor() {
     // The hints will simply come round again next time.
   }
 }
+
+// ---- The how-to-play sheet -----------------------------------------------
+
+const GUIDE_KEY = 'neon-streets-guide';
+
+/// Whether the how-to-play sheet has been opened and closed once. A fresh
+/// device gets it on the first start screen; after that it waits behind the
+/// start and pause buttons instead of interrupting a returning player.
+export function loadGuide() {
+  try {
+    return localStorage.getItem(GUIDE_KEY) === 'seen';
+  } catch (err) {
+    return false;
+  }
+}
+
+export function saveGuide() {
+  try {
+    localStorage.setItem(GUIDE_KEY, 'seen');
+  } catch (err) {
+    // The sheet will simply offer itself once more on the next start screen.
+  }
+}
