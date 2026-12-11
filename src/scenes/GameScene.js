@@ -4701,9 +4701,9 @@ export class GameScene extends Phaser.Scene {
   offerPerk() {
     if (this.state !== STATE.PLAYING || this.perkOpen) return;
     const pool = [
-      { key: 'nitro', icon: 'zap', title: 'NITRO TANK', line: 'Bigger tank, slower burn' },
-      { key: 'armour', icon: 'shield', title: 'TYRE ARMOUR', line: 'Every hit bites half' },
-      { key: 'drift', icon: 'gauge', title: 'WIDE DRIFT', line: 'The meter fills faster' }
+      { key: 'nitro', icon: 'zap', title: '氮气罐', line: '更耐烧' },
+      { key: 'armour', icon: 'shield', title: '轮胎装甲', line: '伤害减半' },
+      { key: 'drift', icon: 'gauge', title: '漂移强化', line: '计量更快' }
     ];
     Phaser.Utils.Array.Shuffle(pool);
     this.perkChoices = pool;
@@ -4730,7 +4730,7 @@ export class GameScene extends Phaser.Scene {
     this.perkIcons.forEach((o) => o.setVisible(false));
     this.perkLabels.forEach((o) => o.setVisible(false));
     this.perkLines.forEach((o) => o.setVisible(false));
-    this.flashGain(perk.title + ' · THIS NIGHT');
+    this.flashGain(perk.title + ' · 仅本局有效');
     haptic('tick');
     this.physics.resume();
   }
@@ -4753,7 +4753,7 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(0x070a12, 0.78);
     g.fillRect(0, 0, w, this.viewH);
 
-    this.perkTitle.setText('PICK ONE · THIS NIGHT ONLY').setPosition(w / 2, y - 30);
+    this.perkTitle.setText('选一张强化卡 · 仅本局有效').setPosition(w / 2, y - 30);
     this.perkRects = [];
     this.perkChoices.forEach((perk, i) => {
       const x = x0 + i * (cardW + gap);
